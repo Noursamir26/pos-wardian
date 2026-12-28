@@ -41,7 +41,14 @@ async function loadData() {
   const grab = async f => (await fetch(f)).json();
   const optional = async f => { try { return await grab(f); } catch (e) { return []; } };
   // بيانات الأصناف بس هي اللي بتيجي مع الملفات. العملاء وأرقام اليوم بيتجابوا من سوبابيز بعد تسجيل الدخول.
-  const [items, today, recent] = await Promise.all([grab('items.json'), optional('today.json'), optional('recent.json')]);
+  // الكتالوج بيتحمّل على أجزاء (GitHub بيرفض الملف الكبير)، ولو فيه ملف واحد محلي بنستخدمه
+  const parts = [];
+  for (let i = 1; i <= 40; i++) {
+    try { parts.push(...await (await fetch('items-part' + String(i).padStart(2, '0') + '.json')).json()); }
+    catch (e) { break; }
+  }
+  const items = parts.length ? parts : await grab('items.json');
+  const [today, recent] = await Promise.all([optional('today.json'), optional('recent.json')]);
   const customers = [];
   S.items = items.map(it => {
     const c = cleanName(it.n);
