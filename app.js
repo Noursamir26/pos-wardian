@@ -1,0 +1,589 @@
+/* ELNASR MEDICAL — shell + pages (purchases, suppliers, customers, accounts, returns, reports) */
+const APP = (function () {
+  const SB = {
+    url: 'https://kxqtzoqymgztpcsdujae.supabase.co',
+    key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt4cXR6b3F5bWd6dHBjc2R1amFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0ODE1NzQsImV4cCI6MjExNDA1NzU3NH0.TH1x9NvE1bta0G0_m8eoF8EOwkC27Fh15szmtuFEHug'
+  };
+  const auth = () => { try { return JSON.parse(localStorage.getItem('pos.auth') || 'null'); } catch (e) { return null; } };
+  const rpc = async (fn, body) => {
+    const r = await fetch(SB.url + '/rest/v1/rpc/' + fn, {
+      method: 'POST',
+      headers: { apikey: SB.key, Authorization: 'Bearer ' + SB.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    });
+    if (!r.ok) throw new Error('net');
+    return r.json();
+  };
+  const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const $ = s => document.querySelector(s);
+  const el = (id) => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmtDate = s => { if (!s) return ''; const d = new Date(s); return d.toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); };
+  const toast = (m) => { if (window.toast) window.toast(m); };
+
+  const TITLES = { sell: 'البيع', purchases: 'المشتريات', suppliers: 'الموردين', customers: 'العملاء', accounts: 'الحسابات', returns: 'المرتجعات', reports: 'التقارير' };
+  let current = 'sell';
+
+  function go(page) {
+    current = page;
+    document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.page === page));
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'page-' + page));
+    el('pageTitle').textContent = TITLES[page] || '';
+    const host = el('page-' + page);
+    if (host && PAGES[page] && !host.dataset.built) { host.dataset.built = '1'; PAGES[page].build(host); }
+    else if (host && PAGES[page] && PAGES[page].refresh) PAGES[page].refresh();
+  }
+
+  const PAGES = {};
+
+  function table(head, rows) {
+    return '<div class="tbl-wrap"><table class="tb pg-table"><thead><tr>' +
+      head.map((h, i) => '<th class="' + (i ? 'n' : '') + '">' + h + '</th>').join('') +
+      '</tr></thead><tbody>' + (rows || '<tr><td colspan="' + head.length + '"><div class="empty">مفيش بيانات لسه</div></td></tr>') + '</tbody></table></div>';
+  }
+
+  function boot() {
+    const a = auth();
+    if (a) {
+      el('whoName').textContent = a.name || '—';
+      el('whoRole').textContent = a.role === 'admin' ? 'مدير' : 'مستخدم';
+      const av = document.querySelector('.avatar'); if (av) av.textContent = (a.name || '').trim().charAt(0) || 'م';
+    }
+    const clock = () => {
+      const d = new Date();
+      const s = d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }) + ' · ' +
+        d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      const c = el('clock'); if (c) c.textContent = s;
+    };
+    clock(); setInterval(clock, 30000);
+
+    document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.page));
+    const lb = el('logoutBtn');
+    if (lb) lb.onclick = () => { if (confirm('تسجيل الخروج؟')) { localStorage.removeItem('pos.auth'); location.reload(); } };
+    const ub = el('usersBtn');
+    if (ub) ub.onclick = () => { if (window.posOpenUsers) window.posOpenUsers(); };
+    go('sell');
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+
+  return { SB, auth, rpc, money, esc, fmtDate, toast, table, go, PAGES, $: el, get current() { return current; } };
+})();
+
+/* ---------- tiny modal ---------- */
+(function () {
+  const css = document.createElement('style');
+  css.textContent = `
+  .am{position:fixed;inset:0;z-index:300;background:rgba(18,35,58,.42);display:flex;align-items:center;justify-content:center;padding:16px}
+  .am .bx{width:min(94vw,440px);background:#fff;border-radius:14px;padding:16px;font-family:Cairo,sans-serif;direction:rtl;box-shadow:0 26px 60px rgba(18,35,58,.28)}
+  .am h3{margin:0 0 10px;font-size:14px;font-weight:900;color:#12305A}
+  .am input{width:100%;height:38px;border:1px solid #E2E7EF;border-radius:9px;padding:0 10px;font-family:inherit;font-size:13px;font-weight:800;margin-bottom:8px;text-align:right;outline:none}
+  .am .r{display:flex;gap:8px;justify-content:flex-start;margin-top:6px}
+  .am .b{border:0;border-radius:9px;background:#12305A;color:#fff;font-size:12px;font-weight:800;padding:9px 14px;cursor:pointer;font-family:inherit}
+  .am .b.g{background:#EEF2F8;color:#12305A}
+  .am .e{font-size:11.5px;font-weight:800;color:#A62B2B;min-height:15px}
+  `;
+  document.head.appendChild(css);
+})();
+
+window.appAsk = function (opts) {
+  return new Promise(function (resolve) {
+    const m = document.createElement('div');
+    m.className = 'am';
+    m.innerHTML = '<div class="bx"><h3>' + (opts.title || '') + '</h3>' +
+      (opts.fields || []).map(f => '<input id="af_' + f.id + '" placeholder="' + f.ph + '" ' +
+        (f.type === 'number' ? 'inputmode="decimal"' : '') + ' value="' + (f.value == null ? '' : f.value) + '">').join('') +
+      '<div class="e" id="afe"></div><div class="r"><button class="b" id="afok">' + (opts.ok || 'تم') + '</button>' +
+      '<button class="b g" id="afno">إلغاء</button></div></div>';
+    document.body.appendChild(m);
+    const close = v => { m.remove(); resolve(v); };
+    m.querySelector('#afno').onclick = () => close(null);
+    m.querySelector('#afok').onclick = () => {
+      const out = {};
+      (opts.fields || []).forEach(f => out[f.id] = m.querySelector('#af_' + f.id).value.trim());
+      if (opts.validate) { const e = opts.validate(out); if (e) { m.querySelector('#afe').textContent = e; return; } }
+      close(out);
+    };
+    const first = m.querySelector('input'); if (first) first.focus();
+  });
+};
+
+/* ---------- purchases ---------- */
+(function () {
+  let lines = [], suppliers = [];
+
+  function total() {
+    const sub = lines.reduce((s, l) => s + (+l.qty || 0) * (+l.cost || 0), 0);
+    const disc = +($('pk_disc') ? $('pk_disc').value : 0) || 0;
+    return { sub, disc, net: Math.max(0, sub - disc) };
+  }
+
+  function drawLines(host) {
+    const t = total();
+    const body = lines.length ? lines.map((l, i) => `<tr>
+      <td>${APP.esc(l.name)}<div class="muted">${APP.esc(l.code)}</div></td>
+      <td class="n"><input data-i="${i}" data-f="qty" value="${l.qty}" inputmode="decimal" style="width:74px;height:30px;border:1px solid #E2E7EF;border-radius:7px;text-align:center;font-weight:800"></td>
+      <td class="n"><input data-i="${i}" data-f="cost" value="${l.cost}" inputmode="decimal" style="width:86px;height:30px;border:1px solid #E2E7EF;border-radius:7px;text-align:center;font-weight:800"></td>
+      <td class="n">${APP.money((+l.qty || 0) * (+l.cost || 0))}</td>
+      <td class="n"><button class="btn sm ghost" data-del="${i}">حذف</button></td></tr>`).join('')
+      : '<tr><td colspan="5"><div class="empty">ابحث عن صنف وضيفه للفاتورة</div></td></tr>';
+    host.querySelector('#pk_lines').innerHTML = `<div class="tbl-wrap" style="max-height:340px"><table class="tb pg-table">
+      <thead><tr><th>الصنف</th><th class="n">الكمية</th><th class="n">سعر الشراء</th><th class="n">الإجمالي</th><th class="n"></th></tr></thead>
+      <tbody>${body}</tbody></table></div>`;
+    host.querySelectorAll('#pk_lines input').forEach(inp => {
+      inp.onchange = () => {
+        const i = +inp.dataset.i, f = inp.dataset.f;
+        lines[i][f] = +inp.value || 0;
+        drawLines(host);
+      };
+    });
+    host.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { lines.splice(+b.dataset.del, 1); drawLines(host); });
+    host.querySelector('#pk_sub').textContent = APP.money(t.sub);
+    host.querySelector('#pk_net').textContent = APP.money(t.net);
+  }
+
+  async function loadPurchases(host) {
+    try {
+      const r = await APP.rpc('pos_list_purchases', { p_token: APP.auth().token, p_limit: 40 });
+      const rows = (r.purchases || []).map(p => `<tr>
+        <td>#${p.ref}<div class="muted">${APP.fmtDate(p.at)} · ${APP.esc(p.by || '')}</div></td>
+        <td>${APP.esc(p.supplier || '—')}</td>
+        <td class="n">${APP.money(p.total)}</td>
+        <td class="n">${APP.money(p.paid)}</td>
+        <td class="n">${p.total - p.paid > 0 ? '<span class="chip bad">' + APP.money(p.total - p.paid) + '</span>' : '<span class="chip ok">مسددة</span>'}</td>
+        <td class="muted">${(p.items || []).map(i => APP.esc(i.name) + ' ×' + i.qty).join(' · ')}</td></tr>`).join('');
+      host.querySelector('#pk_recent').innerHTML = APP.table(['الفاتورة', 'المورد', 'الإجمالي', 'المدفوع', 'الباقي', 'الأصناف'], rows);
+    } catch (e) {
+      host.querySelector('#pk_recent').innerHTML = '<div class="empty">مفيش اتصال</div>';
+    }
+  }
+
+  APP.PAGES.purchases = {
+    build(host) {
+      host.innerHTML = `
+        <div class="ph"><h2>فاتورة مشتريات</h2><div class="spacer"></div>
+          <span class="msg" id="pk_msg"></span></div>
+        <div class="grid2">
+          <div class="card2">
+            <div class="f">
+              <label>المورد</label>
+              <input id="pk_sup" list="pk_sups" placeholder="اسم المورد" style="flex:1;min-width:150px">
+              <datalist id="pk_sups"></datalist>
+            </div>
+            <div class="f">
+              <input id="pk_q" placeholder="ابحث عن صنف بالاسم…" style="flex:1">
+            </div>
+            <div id="pk_res" style="max-height:170px;overflow:auto;border:1px solid #E2E7EF;border-radius:10px;margin-bottom:10px"></div>
+            <div id="pk_lines"></div>
+            <div class="f" style="margin-top:10px;justify-content:flex-end">
+              <label>خصم</label><input id="pk_disc" value="0" inputmode="decimal" style="width:90px">
+              <label>مدفوع</label><input id="pk_paid" value="0" inputmode="decimal" style="width:100px">
+              <span class="chip">الإجمالي <b id="pk_sub">0.00</b></span>
+              <span class="chip gold">الصافي <b id="pk_net">0.00</b></span>
+              <button class="btn" id="pk_save">حفظ الفاتورة</button>
+            </div>
+          </div>
+          <div>
+            <div class="ph"><h2>آخر المشتريات</h2></div>
+            <div id="pk_recent"></div>
+          </div>
+        </div>`;
+
+      const search = host.querySelector('#pk_q'), res = host.querySelector('#pk_res');
+      const items = (typeof S !== 'undefined' && S.items) ? S.items : [];
+      const drawRes = () => {
+        const q = (search.value || '').trim();
+        if (!q) { res.innerHTML = '<div class="empty">اكتب اسم الصنف</div>'; return; }
+        const nq = typeof norm === 'function' ? norm(q) : q.toLowerCase();
+        const hits = items.filter(it => (it._n || '').includes(nq) || (it.c || '').includes(q)).slice(0, 8);
+        if (!hits.length) { res.innerHTML = '<div class="empty">مفيش نتيجة</div>'; return; }
+        res.innerHTML = hits.map(it => `<div class="rrow" data-c="${APP.esc(it.c)}" data-n="${APP.esc(it.n)}" data-p="${it.p}">
+          <div class="rname">${APP.esc(it.n)}<small>${APP.esc(it.c)}</small></div>
+          <div class="rprice">${APP.money(it.p)}</div></div>`).join('');
+        res.querySelectorAll('.rrow').forEach(r => r.onclick = () => {
+          lines.push({ code: r.dataset.c, name: r.dataset.n, qty: 1, cost: +r.dataset.p || 0 });
+          search.value = ''; drawRes(); drawLines(host);
+        });
+      };
+      search.oninput = drawRes;
+      drawRes();
+
+      host.querySelector('#pk_disc').oninput = () => drawLines(host);
+      host.querySelector('#pk_save').onclick = async () => {
+        const msg = host.querySelector('#pk_msg');
+        if (!lines.length) { msg.className = 'msg'; msg.textContent = 'الفاتورة فاضية'; return; }
+        const body = {
+          p_token: APP.auth().token,
+          p_supplier: host.querySelector('#pk_sup').value.trim(),
+          p_discount: +host.querySelector('#pk_disc').value || 0,
+          p_paid: +host.querySelector('#pk_paid').value || 0,
+          p_items: lines.map(l => ({ code: l.code, name: l.name, qty: +l.qty, cost: +l.cost }))
+        };
+        try {
+          const r = await APP.rpc('pos_save_purchase', body);
+          if (r.ok) {
+            msg.className = 'msg ok'; msg.textContent = 'اتحفظت فاتورة شراء #' + r.ref;
+            lines = []; host.querySelector('#pk_disc').value = '0'; host.querySelector('#pk_paid').value = '0';
+            drawLines(host); loadPurchases(host); loadSuppliers();
+            if (window.toast) window.toast('مشتريات #' + r.ref + ' — ' + APP.money(r.total) + ' ج');
+          } else { msg.className = 'msg'; msg.textContent = 'مقدرناش نحفظ'; }
+        } catch (e) { msg.className = 'msg'; msg.textContent = 'مفيش اتصال'; }
+      };
+
+      drawLines(host); loadPurchases(host); loadSuppliers();
+
+      async function loadSuppliers() {
+        try {
+          const r = await APP.rpc('pos_list_suppliers', { p_token: APP.auth().token });
+          suppliers = r.suppliers || [];
+          host.querySelector('#pk_sups').innerHTML = suppliers.map(s => '<option value="' + APP.esc(s.name) + '">').join('');
+        } catch (e) {}
+      }
+    },
+    refresh() { }
+  };
+})();
+
+/* ---------- suppliers ---------- */
+(function () {
+  async function load(host) {
+    const box = host.querySelector('#sp_tbl');
+    try {
+      const r = await APP.rpc('pos_list_suppliers', { p_token: APP.auth().token });
+      const rows = (r.suppliers || []).map(s => `<tr>
+        <td>${APP.esc(s.name)}<div class="muted">${APP.esc(s.phone || '')}</div></td>
+        <td class="n">${APP.money(s.bought)}</td>
+        <td class="n">${APP.money(s.paid)}</td>
+        <td class="n">${s.balance > 0 ? '<span class="chip bad">' + APP.money(s.balance) + '</span>' : '<span class="chip ok">0.00</span>'}</td>
+        <td class="n"><button class="btn sm ghost" data-pay="${APP.esc(s.name)}">دفعة</button></td></tr>`).join('');
+      box.innerHTML = APP.table(['المورد', 'المشتريات', 'المدفوع', 'الباقي عليه', ''], rows);
+      box.querySelectorAll('[data-pay]').forEach(b => b.onclick = async () => {
+        const name = b.dataset.pay;
+        const v = await window.appAsk({ title: 'دفعة للمورد — ' + name, fields: [{ id: 'amt', ph: 'المبلغ', type: 'number' }, { id: 'note', ph: 'ملاحظة (اختياري)' }], ok: 'تسجيل', validate: o => (+o.amt > 0 ? '' : 'اكتب مبلغ صح') });
+        if (!v) return;
+        try {
+          const rr = await APP.rpc('pos_pay_supplier', { p_token: APP.auth().token, p_name: name, p_amount: +v.amt, p_note: v.note });
+          if (rr.ok) { if (window.toast) window.toast('اتسجلت دفعة ' + APP.money(v.amt) + ' ج · الباقي ' + APP.money(rr.balance)); load(host); }
+        } catch (e) { if (window.toast) window.toast('مفيش اتصال'); }
+      });
+    } catch (e) { box.innerHTML = '<div class="empty">مفيش اتصال</div>'; }
+  }
+
+  APP.PAGES.suppliers = {
+    build(host) {
+      host.innerHTML = `<div class="ph"><h2>الموردين</h2><div class="spacer"></div>
+          <span class="msg" id="sp_msg"></span></div>
+        <div class="card2" style="margin-bottom:12px">
+          <div class="f" style="margin:0">
+            <input id="sp_name" placeholder="اسم المورد" style="min-width:180px">
+            <input id="sp_phone" placeholder="تليفون (اختياري)" style="min-width:150px">
+            <button class="btn" id="sp_add">إضافة مورد</button>
+          </div>
+        </div>
+        <div id="sp_tbl"></div>`;
+      host.querySelector('#sp_add').onclick = async () => {
+        const name = host.querySelector('#sp_name').value.trim(), phone = host.querySelector('#sp_phone').value.trim();
+        const msg = host.querySelector('#sp_msg');
+        if (!name) { msg.className = 'msg'; msg.textContent = 'اكتب اسم المورد'; return; }
+        try {
+          const r = await APP.rpc('pos_add_supplier', { p_token: APP.auth().token, p_name: name, p_phone: phone });
+          if (r.ok) { msg.className = 'msg ok'; msg.textContent = 'اتضاف'; host.querySelector('#sp_name').value = ''; host.querySelector('#sp_phone').value = ''; load(host); }
+          else { msg.className = 'msg'; msg.textContent = r.error === 'exists' ? 'المورد موجود' : 'مقدرناش نضيف'; }
+        } catch (e) { msg.className = 'msg'; msg.textContent = 'مفيش اتصال'; }
+      };
+      load(host);
+    },
+    refresh() { }
+  };
+})();
+
+/* ---------- customers ---------- */
+(function () {
+  let rows = [], active = null;
+
+  function drawList(host, term) {
+    const box = host.querySelector('#cu_tbl');
+    const show = term ? rows.filter(r => (r.name || '').includes(term)) : rows;
+    if (!show.length) { box.innerHTML = '<div class="empty">مفيش عملاء لسه</div>'; return; }
+    box.innerHTML = APP.table(['العميل', 'خد', 'دفع', 'الباقي', ''], show.map(r => `<tr>
+      <td>${APP.esc(r.name)}<div class="muted">${APP.esc(r.phone || '')}</div></td>
+      <td class="n">${APP.money(r.took)}</td>
+      <td class="n">${APP.money(r.paid)}</td>
+      <td class="n">${r.balance > 0 ? '<span class="chip bad">' + APP.money(r.balance) + '</span>' : '<span class="chip ok">0.00</span>'}</td>
+      <td class="n"><button class="btn sm ghost" data-open="${APP.esc(r.name)}">كشف</button></td></tr>`).join(''));
+    box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openStatement(host, b.dataset.open));
+  }
+
+  async function load(host) {
+    try {
+      const r = await APP.rpc('pos_list_customers', { p_token: APP.auth().token });
+      rows = r.customers || [];
+      drawList(host, host.querySelector('#cu_q').value.trim());
+    } catch (e) { host.querySelector('#cu_tbl').innerHTML = '<div class="empty">مفيش اتصال</div>'; }
+  }
+
+  async function openStatement(host, name) {
+    active = name;
+    const box = host.querySelector('#cu_st');
+    box.style.display = 'block';
+    box.innerHTML = '<div class="card2"><div class="empty">…</div></div>';
+    try {
+      const r = await APP.rpc('pos_customer_statement', { p_token: APP.auth().token, p_name: name });
+      if (!r.ok) { box.innerHTML = '<div class="card2"><div class="empty">مش قادر أجيب الحساب</div></div>'; return; }
+      const moves = (r.moves || []).map(m => `<tr>
+        <td>${m.kind === 'sale' ? 'فاتورة آجل #' + m.ref : 'دفعة' + (m.note ? ' — ' + APP.esc(m.note) : '')}
+          <div class="muted">${APP.fmtDate(m.at)} · ${APP.esc(m.by || '')}</div></td>
+        <td class="n" style="color:${m.kind === 'sale' ? '#A62B2B' : '#1E7A5A'}">${m.kind === 'sale' ? '+' : '−'}${APP.money(m.amount)}</td></tr>`).join('')
+        || '<tr><td colspan="2"><div class="empty">مفيش حركات</div></td></tr>';
+      box.innerHTML = `<div class="card2">
+        <div class="ph"><h2>كشف حساب — ${APP.esc(r.name)}</h2><div class="spacer"></div>
+          <span class="chip bad">المطلوب ${APP.money(r.balance)} ج</span>
+          <button class="btn sm ghost" id="cu_close">إغلاق</button></div>
+        <div class="f"><input id="cu_amt" placeholder="مبلغ الدفعة" inputmode="decimal" style="width:130px">
+          <input id="cu_note" placeholder="ملاحظة (اختياري)" style="flex:1;min-width:140px">
+          <button class="btn" id="cu_pay">استلام دفعة</button><span class="msg" id="cu_msg"></span></div>
+        <div class="tbl-wrap" style="max-height:280px"><table class="tb pg-table"><thead><tr><th>الحركة</th><th class="n">المبلغ</th></tr></thead><tbody>${moves}</tbody></table></div>
+      </div>`;
+      box.querySelector('#cu_close').onclick = () => { box.style.display = 'none'; box.innerHTML = ''; active = null; };
+      box.querySelector('#cu_pay').onclick = async () => {
+        const amt = +box.querySelector('#cu_amt').value;
+        const msg = box.querySelector('#cu_msg');
+        if (!amt || amt <= 0) { msg.className = 'msg'; msg.textContent = 'اكتب مبلغ صح'; return; }
+        try {
+          const rr = await APP.rpc('pos_take_payment', { p_token: APP.auth().token, p_name: name, p_amount: amt, p_note: box.querySelector('#cu_note').value.trim() });
+          if (rr.ok) { if (window.toast) window.toast('دفعة ' + APP.money(amt) + ' ج · الباقي ' + APP.money(rr.balance)); load(host); openStatement(host, name); }
+          else { msg.className = 'msg'; msg.textContent = rr.error === 'over' ? 'أكبر من الباقي (' + APP.money(rr.balance) + ')' : 'مقدرناش نسجل'; }
+        } catch (e) { msg.className = 'msg'; msg.textContent = 'مفيش اتصال'; }
+      };
+    } catch (e) { box.innerHTML = '<div class="card2"><div class="empty">مفيش اتصال</div></div>'; }
+  }
+
+  APP.PAGES.customers = {
+    build(host) {
+      host.innerHTML = `<div class="ph"><h2>العملاء والأرصدة</h2><div class="spacer"></div><span class="msg" id="cu_addmsg"></span></div>
+        <div class="card2" style="margin-bottom:12px">
+          <div class="f" style="margin:0">
+            <input id="cu_new" placeholder="اسم العميل" style="min-width:170px">
+            <input id="cu_ph" placeholder="تليفون (اختياري)" style="min-width:140px">
+            <button class="btn" id="cu_add">إضافة عميل</button>
+            <div class="spacer" style="flex:1"></div>
+            <input id="cu_q" placeholder="بحث بالاسم…" style="width:180px">
+          </div>
+        </div>
+        <div id="cu_st" style="display:none;margin-bottom:12px"></div>
+        <div id="cu_tbl"></div>`;
+      host.querySelector('#cu_q').oninput = () => drawList(host, host.querySelector('#cu_q').value.trim());
+      host.querySelector('#cu_add').onclick = async () => {
+        const name = host.querySelector('#cu_new').value.trim(), phone = host.querySelector('#cu_ph').value.trim();
+        const msg = host.querySelector('#cu_addmsg');
+        if (!name) { msg.className = 'msg'; msg.textContent = 'اكتب اسم العميل'; return; }
+        try {
+          const r = await APP.rpc('pos_add_customer', { p_token: APP.auth().token, p_name: name, p_phone: phone });
+          if (r.ok) { msg.className = 'msg ok'; msg.textContent = 'اتضاف'; host.querySelector('#cu_new').value = ''; host.querySelector('#cu_ph').value = ''; load(host); }
+          else { msg.className = 'msg'; msg.textContent = r.error === 'exists' ? 'العميل موجود' : 'مقدرناش نضيف'; }
+        } catch (e) { msg.className = 'msg'; msg.textContent = 'مفيش اتصال'; }
+      };
+      load(host);
+    },
+    refresh() { }
+  };
+})();
+
+/* ---------- accounts ---------- */
+(function () {
+  const KIND = { sale_cash: 'بيع نقدي', customer_pay: 'تحصيل من عميل', supplier_pay: 'دفعة لمورد', purchase_cash: 'شراء نقدي', expense: 'مصروف', return_cash: 'مرتجع' };
+
+  async function load(host) {
+    try {
+      const r = await APP.rpc('pos_cash_summary', { p_token: APP.auth().token });
+      host.querySelector('#ac_today').textContent = APP.money(r.today) + ' ج';
+      host.querySelector('#ac_all').textContent = APP.money(r.all_time) + ' ج';
+      host.querySelector('#ac_cust').textContent = APP.money(r.customer_debt) + ' ج';
+      host.querySelector('#ac_sup').textContent = APP.money(r.supplier_debt) + ' ج';
+      const rows = (r.moves || []).map(m => `<tr>
+        <td>${KIND[m.kind] || m.kind}<div class="muted">${APP.esc(m.note || '')}${m.ref ? ' · ' + APP.esc(m.ref) : ''}</div></td>
+        <td class="muted">${APP.fmtDate(m.at)} · ${APP.esc(m.by || '')}</td>
+        <td class="n" style="color:${m.amount < 0 ? '#A62B2B' : '#1E7A5A'}">${APP.money(m.amount)}</td></tr>`).join('');
+      host.querySelector('#ac_tbl').innerHTML = APP.table(['الحركة', 'التاريخ', 'المبلغ'], rows);
+    } catch (e) { host.querySelector('#ac_tbl').innerHTML = '<div class="empty">مفيش اتصال</div>'; }
+  }
+
+  APP.PAGES.accounts = {
+    build(host) {
+      host.innerHTML = `<div class="ph"><h2>الحسابات والخزينة</h2></div>
+        <div class="kpi">
+          <div class="k g"><span>حركة الخزينة النهاردة</span><b id="ac_today">—</b></div>
+          <div class="k"><span>رصيد الخزينة الكلي</span><b id="ac_all">—</b></div>
+          <div class="k r"><span>مديونية العملاء</span><b id="ac_cust">—</b></div>
+          <div class="k y"><span>مستحقات الموردين</span><b id="ac_sup">—</b></div>
+        </div>
+        <div class="card2" style="margin-bottom:12px">
+          <div class="f" style="margin:0">
+            <input id="ac_amt" placeholder="مبلغ المصروف" inputmode="decimal" style="width:140px">
+            <input id="ac_note" placeholder="البيان (إيجار، كهربا، بوفيه…)" style="flex:1;min-width:200px">
+            <button class="btn bad" id="ac_exp">تسجيل مصروف</button>
+            <span class="msg" id="ac_msg"></span>
+          </div>
+        </div>
+        <div class="ph"><h2>حركة الخزينة</h2></div>
+        <div id="ac_tbl"></div>`;
+      host.querySelector('#ac_exp').onclick = async () => {
+        const amt = +host.querySelector('#ac_amt').value, note = host.querySelector('#ac_note').value.trim();
+        const msg = host.querySelector('#ac_msg');
+        if (!amt || amt <= 0) { msg.className = 'msg'; msg.textContent = 'اكتب مبلغ صح'; return; }
+        try {
+          const r = await APP.rpc('pos_add_expense', { p_token: APP.auth().token, p_amount: amt, p_note: note });
+          if (r.ok) { msg.className = 'msg ok'; msg.textContent = 'اتسجل'; host.querySelector('#ac_amt').value = ''; host.querySelector('#ac_note').value = ''; load(host); }
+        } catch (e) { msg.className = 'msg'; msg.textContent = 'مفيش اتصال'; }
+      };
+      load(host);
+    },
+    refresh() { }
+  };
+})();
+
+/* ---------- returns ---------- */
+(function () {
+  let inv = null, host0 = null;
+
+  async function findInvoice(host) {
+    const no = +host.querySelector('#rt_no').value;
+    const msg = host.querySelector('#rt_msg');
+    if (!no) { msg.className = 'msg'; msg.textContent = 'اكتب رقم الفاتورة'; return; }
+    try {
+      const r = await APP.rpc('pos_invoice_for_return', { p_token: APP.auth().token, p_invoice: no });
+      if (!r.ok) { msg.className = 'msg'; msg.textContent = 'مفيش فاتورة بالرقم ده'; host.querySelector('#rt_body').innerHTML = ''; return; }
+      msg.className = 'msg ok'; msg.textContent = 'فاتورة #' + r.invoice_no + ' — ' + APP.money(r.total) + ' ج · ' + (r.payment === 'credit' ? 'آجل' : r.payment === 'cash' ? 'نقدي' : 'توصيل');
+      inv = r;
+      const rows = (r.items || []).map((it, i) => `<tr>
+        <td>${APP.esc(it.name)}<div class="muted">${APP.esc(it.code || '')}</div></td>
+        <td class="n">${it.qty}</td>
+        <td class="n">${APP.money(it.price)}</td>
+        <td class="n"><input data-i="${i}" value="0" inputmode="decimal" style="width:76px;height:30px;border:1px solid #E2E7EF;border-radius:7px;text-align:center;font-weight:800"></td></tr>`).join('');
+      host.querySelector('#rt_body').innerHTML = `
+        <div class="tbl-wrap" style="max-height:300px"><table class="tb pg-table">
+          <thead><tr><th>الصنف</th><th class="n">الكمية</th><th class="n">السعر</th><th class="n">المرتجع</th></tr></thead>
+          <tbody>${rows}</tbody></table></div>
+        <div class="f" style="margin-top:10px">
+          <label>رد فلوس كاش</label><input type="checkbox" id="rt_cash" checked style="width:18px;height:18px">
+          <div class="spacer" style="flex:1"></div>
+          <span class="chip gold">قيمة المرتجع <b id="rt_val">0.00</b></span>
+          <button class="btn" id="rt_save">حفظ المرتجع</button>
+        </div>`;
+      const calc = () => {
+        let v = 0;
+        host.querySelectorAll('#rt_body input[data-i]').forEach(inp => {
+          const it = r.items[+inp.dataset.i];
+          v += (+inp.value || 0) * it.price;
+        });
+        host.querySelector('#rt_val').textContent = APP.money(v);
+      };
+      host.querySelectorAll('#rt_body input[data-i]').forEach(i => i.oninput = calc);
+      host.querySelector('#rt_save').onclick = async () => {
+        const items = [];
+        host.querySelectorAll('#rt_body input[data-i]').forEach(inp => {
+          const it = r.items[+inp.dataset.i];
+          const q = +inp.value || 0;
+          if (q > 0) items.push({ code: it.code, name: it.name, qty: q, price: it.price });
+        });
+        if (!items.length) { msg.className = 'msg'; msg.textContent = 'حدد الكميات المرتجعة'; return; }
+        try {
+          const rr = await APP.rpc('pos_save_return', {
+            p_token: APP.auth().token, p_kind: 'sale', p_invoice: r.invoice_no,
+            p_party: r.customer || '', p_items: items, p_refund: host.querySelector('#rt_cash').checked
+          });
+          if (rr.ok) {
+            msg.className = 'msg ok'; msg.textContent = 'اتحفظ مرتجع #' + rr.ref + ' — ' + APP.money(rr.total) + ' ج';
+            host.querySelector('#rt_body').innerHTML = ''; loadList(host);
+            if (window.toast) window.toast('مرتجع #' + rr.ref + ' — ' + APP.money(rr.total) + ' ج');
+          }
+        } catch (e) { msg.className = 'msg'; msg.textContent = 'مفيش اتصال'; }
+      };
+    } catch (e) { msg.className = 'msg'; msg.textContent = 'مفيش اتصال'; }
+  }
+
+  async function loadList(host) {
+    try {
+      const r = await APP.rpc('pos_list_returns', { p_token: APP.auth().token, p_limit: 40 });
+      const rows = (r.returns || []).map(x => `<tr>
+        <td>#${x.ref}<div class="muted">${APP.fmtDate(x.at)} · ${APP.esc(x.by || '')}</div></td>
+        <td>${x.kind === 'sale' ? 'مرتجع بيع' : 'مرتجع شراء'} ${x.invoice ? '· فاتورة #' + x.invoice : ''}</td>
+        <td>${APP.esc(x.party || '—')}</td>
+        <td class="n">${APP.money(x.total)}</td>
+        <td class="muted">${(x.items || []).map(i => APP.esc(i.name) + ' ×' + i.qty).join(' · ')}</td></tr>`).join('');
+      host.querySelector('#rt_list').innerHTML = APP.table(['المرتجع', 'النوع', 'الطرف', 'القيمة', 'الأصناف'], rows);
+    } catch (e) { host.querySelector('#rt_list').innerHTML = '<div class="empty">مفيش اتصال</div>'; }
+  }
+
+  APP.PAGES.returns = {
+    build(host) {
+      host0 = host;
+      host.innerHTML = `<div class="ph"><h2>المرتجعات</h2><div class="spacer"></div><span class="msg" id="rt_msg"></span></div>
+        <div class="card2" style="margin-bottom:12px">
+          <div class="f" style="margin:0">
+            <label>رقم فاتورة البيع</label>
+            <input id="rt_no" inputmode="numeric" placeholder="مثال 12" style="width:120px">
+            <button class="btn" id="rt_find">هات الفاتورة</button>
+          </div>
+        </div>
+        <div id="rt_body" style="margin-bottom:12px"></div>
+        <div class="ph"><h2>آخر المرتجعات</h2></div>
+        <div id="rt_list"></div>`;
+      host.querySelector('#rt_find').onclick = () => findInvoice(host);
+      loadList(host);
+    },
+    refresh() { }
+  };
+})();
+
+/* ---------- reports ---------- */
+(function () {
+  async function load(host) {
+    try {
+      const r = await APP.rpc('pos_day_report', { p_token: APP.auth().token });
+      host.querySelector('#rp_sales').textContent = APP.money(r.sales_total) + ' ج';
+      host.querySelector('#rp_count').textContent = r.sales_count;
+      host.querySelector('#rp_cash').textContent = APP.money(r.cash) + ' ج';
+      host.querySelector('#rp_credit').textContent = APP.money(r.credit) + ' ج';
+      host.querySelector('#rp_deliv').textContent = APP.money(r.delivery) + ' ج';
+      host.querySelector('#rp_out').textContent = r.delivery_out;
+      host.querySelector('#rp_ret').textContent = APP.money(r.returns_total) + ' ج';
+      host.querySelector('#rp_pur').textContent = APP.money(r.purchases_total) + ' ج';
+      host.querySelector('#rp_exp').textContent = APP.money(r.expenses) + ' ج';
+      host.querySelector('#rp_in').textContent = APP.money(r.cash_in) + ' ج';
+      host.querySelector('#rp_outm').textContent = APP.money(r.cash_out) + ' ج';
+      host.querySelector('#rp_stock').textContent = r.stock_items;
+      const rows = (r.top || []).map(t => `<tr><td>${APP.esc(t.name)}</td><td class="n">${t.qty}</td><td class="n">${APP.money(t.total)}</td></tr>`).join('');
+      host.querySelector('#rp_top').innerHTML = APP.table(['الصنف', 'الكمية', 'القيمة'], rows);
+    } catch (e) { host.querySelector('#rp_top').innerHTML = '<div class="empty">مفيش اتصال</div>'; }
+  }
+
+  APP.PAGES.reports = {
+    build(host) {
+      host.innerHTML = `<div class="ph"><h2>تقرير اليوم</h2></div>
+        <div class="kpi">
+          <div class="k g"><span>مبيعات النهاردة</span><b id="rp_sales">—</b></div>
+          <div class="k"><span>عدد الفواتير</span><b id="rp_count">—</b></div>
+          <div class="k"><span>نقدي</span><b id="rp_cash">—</b></div>
+          <div class="k"><span>آجل</span><b id="rp_credit">—</b></div>
+        </div>
+        <div class="kpi">
+          <div class="k y"><span>توصيل</span><b id="rp_deliv">—</b></div>
+          <div class="k y"><span>توصيلات خارج</span><b id="rp_out">—</b></div>
+          <div class="k r"><span>مرتجعات</span><b id="rp_ret">—</b></div>
+          <div class="k r"><span>مشتريات</span><b id="rp_pur">—</b></div>
+        </div>
+        <div class="kpi">
+          <div class="k r"><span>مصروفات</span><b id="rp_exp">—</b></div>
+          <div class="k g"><span>داخل الخزينة</span><b id="rp_in">—</b></div>
+          <div class="k r"><span>خارج الخزينة</span><b id="rp_outm">—</b></div>
+          <div class="k"><span>أصناف في المخزن</span><b id="rp_stock">—</b></div>
+        </div>
+        <div class="ph"><h2>أعلى الأصناف مبيعًا النهاردة</h2></div>
+        <div id="rp_top"></div>`;
+      load(host);
+    },
+    refresh() { }
+  };
+})();
