@@ -21,7 +21,7 @@ const APP = (function () {
   const fmtDate = s => { if (!s) return ''; const d = new Date(s); return d.toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); };
   const toast = (m) => { if (window.toast) window.toast(m); };
 
-  const TITLES = { sell: 'البيع', purchases: 'المشتريات', suppliers: 'الموردين', customers: 'العملاء', accounts: 'الحسابات', returns: 'المرتجعات', reports: 'التقارير' };
+  const TITLES = { sell: 'البيع', daily: 'المبيعات اليومية', purchases: 'المشتريات', suppliers: 'الموردين', customers: 'العملاء', accounts: 'الحسابات', returns: 'المرتجعات', reports: 'التقارير' };
   let current = 'sell';
 
   function go(page) {
@@ -108,6 +108,46 @@ window.appAsk = function (opts) {
     const first = m.querySelector('input'); if (first) first.focus();
   });
 };
+
+/* ---------- daily sales ---------- */
+(function () {
+  async function load(host) {
+    try {
+      const r = await APP.rpc('pos_day_sales', { p_token: APP.auth().token });
+      host.querySelector('#dl_total').textContent = APP.money(r.shift_total) + ' ج';
+      host.querySelector('#dl_cash').textContent = APP.money(r.shift_cash) + ' ج';
+      host.querySelector('#dl_credit').textContent = APP.money(r.shift_credit) + ' ج';
+      host.querySelector('#dl_deliv').textContent = APP.money(r.shift_delivery) + ' ج';
+      host.querySelector('#dl_count').textContent = r.count;
+      const rows = (r.invoices || []).map(v => `<tr>
+        <td>#${v.no}<div class="muted">${APP.fmtDate(v.at)} · ${APP.esc(v.by || '')}</div></td>
+        <td><span class="chip ${v.payment === 'cash' ? 'ok' : v.payment === 'credit' ? 'gold' : ''}">${v.payment === 'cash' ? 'نقدي' : v.payment === 'credit' ? 'آجل' : 'توصيل'}</span></td>
+        <td>${APP.esc(v.customer || '—')}</td>
+        <td class="n">${v.discount ? APP.money(v.discount) : '—'}</td>
+        <td class="n">${APP.money(v.total)}</td>
+        <td class="muted">${(v.items || []).map(i => APP.esc(i.name) + ' ×' + i.qty).join(' · ')}</td></tr>`).join('');
+      host.querySelector('#dl_tbl').innerHTML = APP.table(['الفاتورة', 'الدفع', 'العميل', 'خصم', 'الإجمالي', 'الأصناف'], rows);
+    } catch (e) { host.querySelector('#dl_tbl').innerHTML = '<div class="empty">مفيش اتصال</div>'; }
+  }
+
+  APP.PAGES.daily = {
+    build(host) {
+      host.innerHTML = `<div class="ph"><h2>المبيعات اليومية — الوردية</h2><div class="spacer"></div>
+          <button class="btn ghost" id="dl_refresh">تحديث</button></div>
+        <div class="kpi">
+          <div class="k g"><span>إجمالي الوردية</span><b id="dl_total">—</b></div>
+          <div class="k"><span>نقدي</span><b id="dl_cash">—</b></div>
+          <div class="k"><span>آجل</span><b id="dl_credit">—</b></div>
+          <div class="k y"><span>توصيل محصّل</span><b id="dl_deliv">—</b></div>
+        </div>
+        <div class="ph"><h2>فواتير النهاردة</h2><div class="spacer"></div><span class="chip">عدد الفواتير <b id="dl_count">—</b></span></div>
+        <div id="dl_tbl"></div>`;
+      host.querySelector('#dl_refresh').onclick = () => load(host);
+      load(host);
+    },
+    refresh() { const h = APP.$('page-daily'); if (h && h.dataset.built) load(h); }
+  };
+})();
 
 /* ---------- purchases ---------- */
 (function () {
