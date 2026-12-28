@@ -50,9 +50,9 @@
     const g = el('div'); g.id = 'gate';
     g.innerHTML = `
       <div class="card">
-        <div class="mk"><svg viewBox="0 0 24 24"><path d="M8 3h8M12 3v18M4.5 9h15"/><path d="M5 9h14v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V9z"/></svg></div>
-        <h1>نقطة البيع</h1>
-        <p>الورديان · دخول الكاشير</p>
+        <div class="gate-brand"><img src="logo.png" alt="ELNASR MEDICAL"><b>ELNASR MEDICAL</b><span>الورديان</span></div>
+        <h1>دخول الكاشير</h1>
+        <p>اسمك والباسورد اللي اتفتحت بيهم الحساب</p>
         <label for="gu">الاسم</label>
         <input id="gu" autocomplete="username" autocapitalize="none">
         <label for="gp">الباسورد</label>
