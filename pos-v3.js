@@ -1,7 +1,7 @@
 /* نقطة البيع — الورديان. شاشة البيع على بيانات سوبابيز الحقيقية. */
 const CFG = {
   url: 'https://hdgowbyfrepfkgalyhpt.supabase.co',
-  key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhkZ293YnlmcmVwZmtnYWx5aHB0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc5NzEwNTMsImV4cCI6MjExMzU0NzA1M30.6KRXqzi9bttmcTxVDg4bvmq9LXW97nXgl5R4jfBDewk',
+  key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt4cXR6b3F5bWd6dHBjc2R1amFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0ODE1NzQsImV4cCI6MjExNDA1NzU3NH0.TH1x9NvE1bta0G0_m8eoF8EOwkC27Fh15szmtuFEHug',
   branch: '71a4366e-a011-4bc8-927d-b715c634c342'
 };
 
