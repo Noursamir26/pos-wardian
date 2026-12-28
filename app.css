@@ -167,3 +167,4 @@ table.tb .muted{color:var(--muted);font-weight:700;font-size:11px}
 /* cart line extras */
 .line .lcode{font-size:10px;font-weight:700;color:var(--muted);margin-inline-start:6px}
 .line .lmeta .chip{font-size:9.5px}
+#cats{display:none!important}
