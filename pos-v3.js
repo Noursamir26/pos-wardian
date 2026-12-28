@@ -8,7 +8,7 @@ const CFG = {
 const S = {
   items: [], customers: [], today: [], recent: [], cats: [],
   q: '', cat: 'all', results: [], cart: [],
-  cust: null, mode: 'cash', disc: 0, paid: null,
+  cust: null, mode: 'cash', disc: 0, paid: null, stock: [],
   out: [], paper: 80, inv: 128
 };
 
@@ -103,22 +103,41 @@ function search(q) {
 }
 
 function renderResults() {
-  S.results = search(S.q);
   const box = $('#results');
-  if (!S.q && S.cat === 'all') {
-    const head = `<div class="rhead"><span>الأصناف</span><span><b>${S.items.length.toLocaleString('en-US')}</b> صنف بالأسعار من صيدليتك</span></div>`;
-    box.innerHTML = S.recent.length
-      ? head + todayBlock() + recentBlock()
-      : head + S.results.map(rowHtml).join('');
-  } else if (!S.results.length) {
+  if (!S.q) {
+    box.innerHTML = stockBlock();
+    bindRows(box);
+    return;
+  }
+  S.results = search(S.q);
+  if (!S.results.length) {
     box.innerHTML = `<div class="empty">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
       <b>مفيش صنف بالاسم ده</b>
-      <span>جرّب جزء من الاسم أو الاسم الإنجليزي، أو شيل فلتر التصنيف.</span></div>`;
+      <span>جرّب جزء من الاسم أو الاسم الإنجليزي.</span></div>`;
   } else {
     box.innerHTML = `<div class="rhead"><span>نتيجة البحث</span><span><b>${S.results.length}</b> ظاهر من ${S.items.length.toLocaleString('en-US')}</span></div>`
       + S.results.map(rowHtml).join('');
   }
+  bindRows(box);
+}
+
+function stockBlock() {
+  const rows = S.stock || [];
+  const head = `<div class="rhead"><span>الأصناف اللي عندك في المخزن</span><span><b>${rows.length}</b> صنف برصيد</span></div>`;
+  if (!rows.length) {
+    return head + `<div class="empty">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
+      <b>المخزن فاضي</b>
+      <span>سجّل فاتورة مشتريات الأول، أو اكتب اسم الصنف في البحث للبيع برصيد صفر.</span></div>`;
+  }
+  return head + rows.map(r => `<div class="rrow" data-c="${r.code}">
+      <div><div class="rname">${r.name}</div><div class="rsub"><span class="code">#${r.code}</span></div></div>
+      <div class="rst num">${money(r.qty)}</div>
+    </div>`).join('');
+}
+
+function bindRows(box) {
   box.querySelectorAll('.rrow').forEach(r => r.onclick = () => {
     if (r.dataset.recent) {
       const nm = norm(decodeURIComponent(r.dataset.recent));
@@ -160,7 +179,6 @@ function rowHtml(it) {
       <div class="rsub"><span class="tag">${catAr(it.g)}</span>${sub ? `<span>${sub}</span>` : ''}<span class="code">#${it.c}</span></div>
     </div>
     <div class="rprice num">${money(it.p)}<small>ج</small></div>
-    <div class="radd"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></div>
   </div>`;
 }
 
@@ -346,6 +364,23 @@ function bindUI() {
   $('#outBtn').onclick = () => toast(S.out.length ? `فيه ${S.out.length} توصيل في الخارج مستني التحصيل` : 'مفيش توصيل خارج دلوقتي');
 }
 
+async function loadStock() {
+  const a = (() => { try { return JSON.parse(localStorage.getItem('pos.auth') || 'null'); } catch (e) { return null; } })();
+  if (!a || !a.token) return;
+  try {
+    const r = await fetch('https://kxqtzoqymgztpcsdujae.supabase.co/rest/v1/rpc/pos_list_stock', {
+      method: 'POST',
+      headers: {
+        apikey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt4cXR6b3F5bWd6dHBjc2R1amFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0ODE1NzQsImV4cCI6MjExNDA1NzU3NH0.TH1x9NvE1bta0G0_m8eoF8EOwkC27Fh15szmtuFEHug',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_token: a.token })
+    });
+    const j = await r.json();
+    S.stock = (j && j.items) || [];
+  } catch (e) { S.stock = []; }
+}
+
 async function commit() {
   if (!S.cart.length) return;
   if (S.mode === 'credit' && !S.cust) { toast('اختار العميل الأول'); return; }
@@ -363,6 +398,25 @@ async function commit() {
   const cta = $('#cta');
   cta.disabled = true;
   let r;
+  try {
+    const chkRes = await fetch('https://kxqtzoqymgztpcsdujae.supabase.co/rest/v1/rpc/pos_stock_check', {
+      method: 'POST',
+      headers: {
+        apikey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt4cXR6b3F5bWd6dHBjc2R1amFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0ODE1NzQsImV4cCI6MjExNDA1NzU3NH0.TH1x9NvE1bta0G0_m8eoF8EOwkC27Fh15szmtuFEHug',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_token: auth.token, p_items: body.p_items })
+    });
+    const chk = await chkRes.json();
+    if (chk && chk.ok && (chk.short || []).length) {
+      const list = chk.short.map(x => '• ' + x.name + ' — عندك ' + x.have + ' ومطلوب ' + x.want).join('\n');
+      if (!confirm('الأصناف دي رصيدها مش كفاية:\n' + list + '\n\nتكمل البيع برصيد سالب؟')) {
+        cta.disabled = false;
+        return;
+      }
+      body.p_allow_negative = true;
+    }
+  } catch (e) { /* لو الفحص نفسه فشل، نكمل والبيع بيتسجل */ }
   try {
     const res = await fetch('https://kxqtzoqymgztpcsdujae.supabase.co/rest/v1/rpc/pos_save_sale', {
       method: 'POST',
@@ -405,6 +459,7 @@ function reset() {
   S.cart = []; S.cust = null; S.disc = 0; S.paid = null;
   $('#disc').value = '0';
   renderCust(); renderCart();
+  loadStock().then(() => { if (!S.q) renderResults(); });
   if (window.innerWidth <= 900) document.body.classList.remove('sheet-open');
 }
 
@@ -412,7 +467,8 @@ function printReceipt(total, invoiceNo) {
   const r = $('#receipt');
   const rows = S.cart.map(l => `<tr><td>${l.n}</td><td>${l.qty}</td><td>${money(l.p * l.qty)}</td></tr>`).join('');
   r.innerHTML = `
-    <div style="text-align:center;font-weight:900;font-size:14px;margin-bottom:2px">الورديان</div>
+    <div style="text-align:center;font-weight:900;font-size:14px;margin-bottom:2px">ELNASR MEDICAL</div>
+    <div style="text-align:center;font-size:10px;margin-bottom:4px">الورديان</div>
     <div style="text-align:center;font-size:10px;margin-bottom:8px">فاتورة #${invoiceNo || S.inv} · ${new Date().toLocaleString('ar-EG')}</div>
     <table style="width:100%;font-size:10.5px;border-collapse:collapse">
       <thead><tr style="border-bottom:1px dashed #000"><th style="text-align:right">الصنف</th><th>كمية</th><th style="text-align:left">ج</th></tr></thead>
@@ -459,6 +515,7 @@ function demo() {
   clock(); setInterval(clock, 30000);
   bindUI(); bindCust(); renderCart();
   await loadData();
+  await loadStock();
   const params = new URLSearchParams(location.search);
   if (params.has('demo')) demo();
   if (params.get('pay')) {
@@ -469,5 +526,6 @@ function demo() {
   if (params.get('q')) { S.q = params.get('q'); $('#q').value = S.q; renderResults(); }
   if (params.has('sheet')) document.body.classList.add('sheet-open');
   else document.body.classList.remove('sheet-open');
+  const cats = $('#cats'); if (cats) cats.style.display = 'none';
   $('#q').focus();
 })();
