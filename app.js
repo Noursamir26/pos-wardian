@@ -130,10 +130,25 @@ window.appAsk = function (opts) {
     } catch (e) { host.querySelector('#dl_tbl').innerHTML = '<div class="empty">مفيش اتصال</div>'; }
   }
 
+  async function loadShifts(host) {
+    const box = host.querySelector('#dl_shifts');
+    if (!box) return;
+    try {
+      const r = await APP.rpc('pos_list_shifts', { p_token: APP.auth().token });
+      const rows = (r.shifts || []).map(x => `<tr>
+        <td>${x.day}<div class="muted">${APP.fmtDate(x.closed_at)} · ${APP.esc(x.by || '')}</div></td>
+        <td class="n">${APP.money(x.sales)}</td>
+        <td class="n">${APP.money(x.counted)}</td>
+        <td class="n" style="color:${(+x.diff || 0) === 0 ? '#1E7A5A' : '#A62B2B'}">${APP.money(x.diff)}</td></tr>`).join('');
+      box.innerHTML = APP.table(['اليوم', 'مبيعات الوردية', 'العدّ', 'الفرق'], rows);
+    } catch (e) { box.innerHTML = '<div class="empty">مفيش اتصال</div>'; }
+  }
+
   APP.PAGES.daily = {
     build(host) {
       host.innerHTML = `<div class="ph"><h2>المبيعات اليومية — الوردية</h2><div class="spacer"></div>
-          <button class="btn ghost" id="dl_refresh">تحديث</button></div>
+          <button class="btn ghost" id="dl_refresh">تحديث</button>
+          <button class="btn gold" id="dl_close">تقفيل الوردية</button></div>
         <div class="kpi">
           <div class="k g"><span>إجمالي الوردية</span><b id="dl_total">—</b></div>
           <div class="k"><span>نقدي</span><b id="dl_cash">—</b></div>
@@ -141,11 +156,24 @@ window.appAsk = function (opts) {
           <div class="k y"><span>توصيل محصّل</span><b id="dl_deliv">—</b></div>
         </div>
         <div class="ph"><h2>فواتير النهاردة</h2><div class="spacer"></div><span class="chip">عدد الفواتير <b id="dl_count">—</b></span></div>
-        <div id="dl_tbl"></div>`;
+        <div id="dl_tbl"></div>
+        <div class="ph" style="margin-top:14px"><h2>تقفيلات الورديات</h2></div>
+        <div id="dl_shifts"></div>`;
       host.querySelector('#dl_refresh').onclick = () => load(host);
-      load(host);
+      host.querySelector('#dl_close').onclick = async () => {
+        const v = await window.appAsk({ title: 'تقفيل الوردية — اكتب النقدية اللي عدّيتها في الدرج', fields: [{ id: 'counted', ph: 'المبلغ الموجود', type: 'number' }], ok: 'تقفيل', validate: o => (o.counted !== '' ? '' : 'اكتب المبلغ') });
+        if (!v) return;
+        try {
+          const r = await APP.rpc('pos_close_shift', { p_token: APP.auth().token, p_counted: +v.counted });
+          if (r.ok) {
+            if (window.toast) window.toast('اتقفلت الوردية — فرق ' + APP.money(r.diff) + ' ج');
+            load(host); loadShifts(host);
+          }
+        } catch (e) { if (window.toast) window.toast('مفيش اتصال'); }
+      };
+      load(host); loadShifts(host);
     },
-    refresh() { const h = APP.$('page-daily'); if (h && h.dataset.built) load(h); }
+    refresh() { const h = APP.$('page-daily'); if (h && h.dataset.built) { load(h); loadShifts(h); } }
   };
 })();
 
@@ -153,28 +181,34 @@ window.appAsk = function (opts) {
 (function () {
   let lines = [], suppliers = [];
 
+  const lineNet = (l) => (+l.qty || 0) * (+l.cost || 0) * (1 - (+l.disc || 0) / 100) * (1 + (+l.tax || 0) / 100);
   function total() {
-    const sub = lines.reduce((s, l) => s + (+l.qty || 0) * (+l.cost || 0), 0);
+    const sub = lines.reduce((s, l) => s + lineNet(l), 0);
     const disc = +($('pk_disc') ? $('pk_disc').value : 0) || 0;
     return { sub, disc, net: Math.max(0, sub - disc) };
   }
 
   function drawLines(host) {
     const t = total();
+    const inp = (i, f, v, w) => `<input data-i="${i}" data-f="${f}" value="${v == null ? '' : v}" inputmode="decimal" style="width:${w}px;height:30px;border:1px solid #E2E7EF;border-radius:7px;text-align:center;font-weight:800">`;
     const body = lines.length ? lines.map((l, i) => `<tr>
       <td>${APP.esc(l.name)}<div class="muted">${APP.esc(l.code)}</div></td>
-      <td class="n"><input data-i="${i}" data-f="qty" value="${l.qty}" inputmode="decimal" style="width:74px;height:30px;border:1px solid #E2E7EF;border-radius:7px;text-align:center;font-weight:800"></td>
-      <td class="n"><input data-i="${i}" data-f="cost" value="${l.cost}" inputmode="decimal" style="width:86px;height:30px;border:1px solid #E2E7EF;border-radius:7px;text-align:center;font-weight:800"></td>
-      <td class="n">${APP.money((+l.qty || 0) * (+l.cost || 0))}</td>
+      <td class="n">${inp(i, 'qty', l.qty, 64)}</td>
+      <td class="n">${inp(i, 'cost', l.cost, 74)}</td>
+      <td class="n">${inp(i, 'disc', l.disc || 0, 54)}</td>
+      <td class="n">${inp(i, 'tax', l.tax || 0, 54)}</td>
+      <td class="n"><input type="date" data-i="${i}" data-f="expiry" value="${l.expiry || ''}" style="height:30px;border:1px solid #E2E7EF;border-radius:7px;font-weight:800;font-size:11px"></td>
+      <td class="n">${APP.money(lineNet(l))}</td>
       <td class="n"><button class="btn sm ghost" data-del="${i}">حذف</button></td></tr>`).join('')
-      : '<tr><td colspan="5"><div class="empty">ابحث عن صنف وضيفه للفاتورة</div></td></tr>';
+      : '<tr><td colspan="8"><div class="empty">ابحث عن صنف وضيفه للفاتورة</div></td></tr>';
     host.querySelector('#pk_lines').innerHTML = `<div class="tbl-wrap" style="max-height:340px"><table class="tb pg-table">
-      <thead><tr><th>الصنف</th><th class="n">الكمية</th><th class="n">سعر الشراء</th><th class="n">الإجمالي</th><th class="n"></th></tr></thead>
+      <thead><tr><th>الصنف</th><th class="n">الكمية</th><th class="n">سعر الشراء</th><th class="n">خصم %</th><th class="n">ضريبة %</th><th class="n">الصلاحية</th><th class="n">الإجمالي</th><th class="n"></th></tr></thead>
       <tbody>${body}</tbody></table></div>`;
     host.querySelectorAll('#pk_lines input').forEach(inp => {
       inp.onchange = () => {
         const i = +inp.dataset.i, f = inp.dataset.f;
-        lines[i][f] = +inp.value || 0;
+        if (f === 'expiry') lines[i].expiry = inp.value;
+        else lines[i][f] = +inp.value || 0;
         drawLines(host);
       };
     });
@@ -203,6 +237,8 @@ window.appAsk = function (opts) {
     build(host) {
       host.innerHTML = `
         <div class="ph"><h2>فاتورة مشتريات</h2><div class="spacer"></div>
+          <span class="chip">التاريخ ${new Date().toLocaleDateString('ar-EG')}</span>
+          <span class="chip">رقم الفاتورة: تلقائي</span>
           <span class="msg" id="pk_msg"></span></div>
         <div class="grid2">
           <div class="card2">
@@ -242,7 +278,9 @@ window.appAsk = function (opts) {
           <div class="rname">${APP.esc(it.n)}<small>${APP.esc(it.c)}</small></div>
           <div class="rprice">${APP.money(it.p)}</div></div>`).join('');
         res.querySelectorAll('.rrow').forEach(r => r.onclick = () => {
-          lines.push({ code: r.dataset.c, name: r.dataset.n, qty: 1, cost: +r.dataset.p || 0 });
+          const st = (typeof S !== 'undefined' && S.stock ? S.stock.find(x => x.code === r.dataset.c) : null) || {};
+          lines.push({ code: r.dataset.c, name: r.dataset.n, qty: 1, cost: +r.dataset.p || 0,
+                       disc: 0, tax: 0, expiry: st.expiry || '', units: st.units || 1 });
           search.value = ''; drawRes(); drawLines(host);
         });
       };
@@ -258,7 +296,9 @@ window.appAsk = function (opts) {
           p_supplier: host.querySelector('#pk_sup').value.trim(),
           p_discount: +host.querySelector('#pk_disc').value || 0,
           p_paid: +host.querySelector('#pk_paid').value || 0,
-          p_items: lines.map(l => ({ code: l.code, name: l.name, qty: +l.qty, cost: +l.cost }))
+          p_items: lines.map(l => ({ code: l.code, name: l.name, qty: +l.qty,
+            cost: Math.round((+l.cost || 0) * (1 - (+l.disc || 0) / 100) * (1 + (+l.tax || 0) / 100) * 100) / 100,
+            expiry: l.expiry || null, units: l.units || 1 }))
         };
         try {
           const r = await APP.rpc('pos_save_purchase', body);
@@ -441,12 +481,44 @@ window.appAsk = function (opts) {
       host.querySelector('#ac_all').textContent = APP.money(r.all_time) + ' ج';
       host.querySelector('#ac_cust').textContent = APP.money(r.customer_debt) + ' ج';
       host.querySelector('#ac_sup').textContent = APP.money(r.supplier_debt) + ' ج';
+      const ex = host.querySelector('#ac_ext'); if (ex) ex.textContent = APP.money(r.external || 0) + ' ج';
       const rows = (r.moves || []).map(m => `<tr>
         <td>${KIND[m.kind] || m.kind}<div class="muted">${APP.esc(m.note || '')}${m.ref ? ' · ' + APP.esc(m.ref) : ''}</div></td>
         <td class="muted">${APP.fmtDate(m.at)} · ${APP.esc(m.by || '')}</td>
         <td class="n" style="color:${m.amount < 0 ? '#A62B2B' : '#1E7A5A'}">${APP.money(m.amount)}</td></tr>`).join('');
       host.querySelector('#ac_tbl').innerHTML = APP.table(['الحركة', 'التاريخ', 'المبلغ'], rows);
+      loadSuppliers(host);
     } catch (e) { host.querySelector('#ac_tbl').innerHTML = '<div class="empty">مفيش اتصال</div>'; }
+  }
+
+  async function loadSuppliers(host) {
+    const box = host.querySelector('#ac_sup_tbl');
+    if (!box) return;
+    try {
+      const r = await APP.rpc('pos_list_suppliers', { p_token: APP.auth().token });
+      const rows = (r.suppliers || []).map(x => `<tr>
+        <td>${APP.esc(x.name)}</td>
+        <td class="n">${APP.money(x.bought)}</td>
+        <td class="n">${APP.money(x.paid)}</td>
+        <td class="n">${x.balance > 0 ? '<span class="chip bad">' + APP.money(x.balance) + '</span>' : '<span class="chip ok">0.00</span>'}</td>
+        <td class="n"><button class="btn sm ghost" data-pay="${APP.esc(x.name)}" data-bal="${x.balance}">تقفيل</button></td></tr>`).join('');
+      box.innerHTML = APP.table(['المورد', 'المشتريات', 'المدفوع', 'الباقي', ''], rows);
+      box.querySelectorAll('[data-pay]').forEach(b => b.onclick = async () => {
+        const v = await window.appAsk({
+          title: 'تقفيل حساب — ' + b.dataset.pay + ' (الباقي ' + APP.money(b.dataset.bal) + ' ج)',
+          fields: [{ id: 'amt', ph: 'المبلغ', type: 'number', value: b.dataset.bal },
+                   { id: 'drawer', ph: 'main = الخزينة الرئيسية / ext = خارجية', value: 'main' },
+                   { id: 'note', ph: 'ملاحظة (اختياري)' }],
+          ok: 'دفع',
+          validate: o => (+o.amt > 0 ? '' : 'اكتب مبلغ صح')
+        });
+        if (!v) return;
+        try {
+          const rr = await APP.rpc('pos_pay_supplier', { p_token: APP.auth().token, p_name: b.dataset.pay, p_amount: +v.amt, p_note: v.note, p_drawer: v.drawer === 'ext' ? 'ext' : 'main' });
+          if (rr.ok) { if (window.toast) window.toast('اتدفع ' + APP.money(v.amt) + ' ج · الباقي ' + APP.money(rr.balance)); load(host); }
+        } catch (e) { if (window.toast) window.toast('مفيش اتصال'); }
+      });
+    } catch (e) { box.innerHTML = '<div class="empty">مفيش اتصال</div>'; }
   }
 
   APP.PAGES.accounts = {
@@ -458,6 +530,11 @@ window.appAsk = function (opts) {
           <div class="k r"><span>مديونية العملاء</span><b id="ac_cust">—</b></div>
           <div class="k y"><span>مستحقات الموردين</span><b id="ac_sup">—</b></div>
         </div>
+        <div class="kpi">
+          <div class="k"><span>خزينة خارجية (صافي)</span><b id="ac_ext">—</b></div>
+        </div>
+        <div class="ph"><h2>تقفيل الموردين</h2><div class="spacer"></div><span class="side-note">ادفع من الخزينة الرئيسية أو الخارجية</span></div>
+        <div id="ac_sup_tbl" style="margin-bottom:14px"></div>
         <div class="card2" style="margin-bottom:12px">
           <div class="f" style="margin:0">
             <input id="ac_amt" placeholder="مبلغ المصروف" inputmode="decimal" style="width:140px">
@@ -596,6 +673,11 @@ window.appAsk = function (opts) {
       host.querySelector('#rp_stock').textContent = r.stock_items;
       const rows = (r.top || []).map(t => `<tr><td>${APP.esc(t.name)}</td><td class="n">${t.qty}</td><td class="n">${APP.money(t.total)}</td></tr>`).join('');
       host.querySelector('#rp_top').innerHTML = APP.table(['الصنف', 'الكمية', 'القيمة'], rows);
+      const sh = await APP.rpc('pos_list_shortages', { p_token: APP.auth().token });
+      const srows = (sh.items || []).map(x => `<tr><td>${APP.esc(x.name)}<div class="muted">${APP.esc(x.code)}</div></td>
+        <td class="n"><span class="chip ${x.qty <= 0 ? 'bad' : 'gold'}">${x.qty}</span></td>
+        <td class="n">${x.expiry || '—'}</td></tr>`).join('');
+      host.querySelector('#rp_short').innerHTML = APP.table(['الصنف', 'الرصيد', 'الصلاحية'], srows);
     } catch (e) { host.querySelector('#rp_top').innerHTML = '<div class="empty">مفيش اتصال</div>'; }
   }
 
@@ -621,7 +703,9 @@ window.appAsk = function (opts) {
           <div class="k"><span>أصناف في المخزن</span><b id="rp_stock">—</b></div>
         </div>
         <div class="ph"><h2>أعلى الأصناف مبيعًا النهاردة</h2></div>
-        <div id="rp_top"></div>`;
+        <div id="rp_top"></div>
+        <div class="ph" style="margin-top:14px"><h2>متابعة النواقص</h2><div class="spacer"></div><span class="side-note">أصناف رصيدها 5 أو أقل</span></div>
+        <div id="rp_short"></div>`;
       load(host);
     },
     refresh() { }
