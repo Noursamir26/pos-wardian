@@ -20,6 +20,7 @@
 
     <nav id="nav">
       <button data-page="sell" class="on"><svg viewBox="0 0 24 24"><path d="M4 6h16l-1.5 10H6z"/><path d="M9 6V4h6v2"/></svg><span>البيع</span></button>
+      <button data-page="daily"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg><span>المبيعات اليومية</span></button>
       <button data-page="purchases"><svg viewBox="0 0 24 24"><path d="M3 7h13l4 4v6H3z"/><path d="M3 7v10"/><circle cx="8" cy="18" r="1.4"/><circle cx="17" cy="18" r="1.4"/></svg><span>المشتريات</span></button>
       <button data-page="suppliers"><svg viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6"/></svg><span>الموردين</span></button>
       <button data-page="customers"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c0-3 2.5-4.6 5.5-4.6s5.5 1.6 5.5 4.6"/><path d="M16 6.2a3 3 0 0 1 0 5.6M17.5 19c0-2-.6-3.4-1.8-4.2"/></svg><span>العملاء</span></button>
@@ -55,6 +56,11 @@
       <section class="page on" id="page-sell">
         <div class="sell-wrap">
           <section class="catalog">
+            <div class="card2" id="delivBox" style="padding:10px 12px">
+              <div class="ph" style="margin:0 0 6px"><h2 style="font-size:13px">تقفيل الأوردرات</h2><div class="spacer"></div>
+                <span class="chip">الخارج <b id="outCount2">0</b></span></div>
+              <div id="delivList"><div class="side-note">مفيش أوردرات مستنية التحصيل</div></div>
+            </div>
             <div class="search">
               <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
               <input id="q" autocomplete="off" placeholder="اكتب اسم الصنف أو المادة الفعالة…" aria-label="بحث عن صنف">
@@ -91,7 +97,7 @@
 
               <div class="totals">
                 <div class="row"><span>الإجمالي</span><b class="num" id="sub">0.00</b></div>
-                <div class="row disc"><span>خصم</span><input id="disc" value="0" inputmode="decimal"></div>
+                <div class="row disc"><span>خصم %</span><input id="disc" value="0" inputmode="decimal"></div>
                 <div class="row net"><span>الصافي</span><b class="num" id="net">0.00</b></div>
               </div>
 
@@ -110,10 +116,13 @@
               <div class="paybody" id="paybody"></div>
             </div>
 
+            <div class="cta-row">
             <button class="cta" id="cta">
               <svg viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="6" y="14" width="12" height="7"/><path d="M6 14H4v7h2"/></svg>
               حفظ وطباعة الريسيت
             </button>
+            <button class="cta ghost-cta" id="saveOnly">حفظ</button>
+            </div>
 
             <div class="cart-foot">
               <span id="footHint">الطباعة من المتصفح — مقاس الورق</span>
@@ -123,6 +132,7 @@
         </div>
       </section>
 
+      <section class="page" id="page-daily"></section>
       <section class="page" id="page-purchases"></section>
       <section class="page" id="page-suppliers"></section>
       <section class="page" id="page-customers"></section>
