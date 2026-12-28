@@ -101,10 +101,15 @@
 
   window.posOpenUsers = open;
 
+  // delegate so a late-binding avatar (or a stale handler from login.js) cannot win
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    const av = t && t.closest ? t.closest('.avatar') : null;
+    if (!av) return;
+    e.preventDefault();
+    e.stopPropagation();
+    open();
+  }, true);
   const av = document.querySelector('.avatar');
-  if (av) {
-    av.title = 'الحسابات';
-    av.style.cursor = 'pointer';
-    av.onclick = open;
-  }
+  if (av) { av.title = 'الحسابات'; av.style.cursor = 'pointer'; }
 })();
