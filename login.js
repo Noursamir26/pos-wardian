@@ -108,12 +108,7 @@
     if (g) g.remove();
     const s = saved();
     const av = document.querySelector('.avatar');
-    if (s && av) {
-      av.textContent = (s.name || '').trim().charAt(0) || 'م';
-      av.title = s.name + ' — خروج';
-      av.style.cursor = 'pointer';
-      av.onclick = () => { if (confirm('تسجيل الخروج؟')) { clear(); location.reload(); } };
-    }
+    if (s && av) { av.textContent = (s.name || '').trim().charAt(0) || 'م'; }
   }
 
   (async function init() {
