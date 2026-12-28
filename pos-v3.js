@@ -273,13 +273,24 @@ function renderCust() {
 }
 
 async function findCustomers(q) {
-  const s = session();
-  if (!s) return [];
-  const url = CFG.url + '/rest/v1/customers?select=name_ar,phone,balance,credit_limit&name_ar=ilike.*' + encodeURIComponent(q) + '*&limit=6';
+  const a = (() => { try { return JSON.parse(localStorage.getItem('pos.auth') || 'null'); } catch (e) { return null; } })();
+  if (!a || !a.token) return [];
   try {
-    const r = await fetch(url, { headers: { apikey: CFG.key, Authorization: 'Bearer ' + s.access_token } });
-    if (!r.ok) return [];
-    return (await r.json()).map(c => ({ n: c.name_ar || '', ph: c.phone, b: +c.balance || 0, cl: +c.credit_limit || 0 }));
+    const r = await fetch('https://kxqtzoqymgztpcsdujae.supabase.co/rest/v1/rpc/pos_list_customers', {
+      method: 'POST',
+      headers: {
+        apikey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt4cXR6b3F5bWd6dHBjc2R1amFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0ODE1NzQsImV4cCI6MjExNDA1NzU3NH0.TH1x9NvE1bta0G0_m8eoF8EOwkC27Fh15szmtuFEHug',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_token: a.token })
+    });
+    const j = await r.json();
+    const rows = (j && j.customers) || [];
+    const nq = norm(q);
+    return rows
+      .filter(c => !nq || norm(c.name).includes(nq))
+      .slice(0, 6)
+      .map(c => ({ n: c.name, ph: c.phone, b: +c.balance || 0, cl: 0, _n: norm(c.name) }));
   } catch (e) { return []; }
 }
 
