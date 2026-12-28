@@ -8,7 +8,7 @@ const CFG = {
 const S = {
   items: [], customers: [], today: [], recent: [], cats: [],
   q: '', cat: 'all', results: [], cart: [],
-  cust: null, mode: 'cash', disc: 0, paid: null, stock: [],
+  cust: null, mode: 'cash', disc: 0, discPct: 0, paid: null, stock: [],
   out: [], paper: 80, inv: 128
 };
 
@@ -188,13 +188,17 @@ function addItem(code) {
   if (!it) return;
   const line = S.cart.find(l => l.c === code);
   if (line) line.qty = +(line.qty + 1).toFixed(2);
-  else S.cart.push({ c: it.c, n: it.d, p: it.p, qty: 1 });
+  else {
+    const st = (S.stock || []).find(x => x.code === it.c) || {};
+    S.cart.push({ c: it.c, n: it.d, p: it.p, qty: 1, expiry: st.expiry || '', units: st.units || 1 });
+  }
   renderCart();
   if (window.innerWidth <= 900) document.body.classList.add('sheet-open');
 }
 
 const sub = () => S.cart.reduce((s, l) => s + l.p * l.qty, 0);
-const net = () => Math.max(0, sub() - (S.disc || 0));
+const discVal = () => Math.round(sub() * (S.discPct || 0)) / 100;
+const net = () => Math.max(0, sub() - discVal());
 
 function renderCart() {
   const lines = $('#lines');
@@ -204,7 +208,7 @@ function renderCart() {
       <b>السلة فاضية</b><span>ابحث عن صنف واضغط عليه، أو امسح الباركود.</span></div>`;
   } else {
     lines.innerHTML = S.cart.map((l, i) => `<div class="line">
-      <div class="lname">${l.n}</div>
+      <div class="lname">${l.n}<span class="lcode">#${l.c}</span></div>
       <div class="ltot"><b class="num">${money(l.p * l.qty)}</b><button class="del" data-i="${i}">حذف</button></div>
       <div class="lmeta">
         <div class="qty">
@@ -213,6 +217,8 @@ function renderCart() {
           <button data-i="${i}" data-d="1">+</button>
         </div>
         <span class="num">${money(l.p)} ج للوحدة</span>
+        ${l.units && +l.units > 1 ? `<span class="chip">${l.units} وحدة/شريط</span>` : ''}
+        ${l.expiry ? `<span class="chip gold">صلاحية ${l.expiry}</span>` : ''}
       </div>
     </div>`).join('');
     lines.querySelectorAll('.qty button').forEach(b => b.onclick = () => {
@@ -352,16 +358,75 @@ function bindUI() {
     $('#pay').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === btn));
     renderCart();
   });
-  $('#disc').oninput = e => { S.disc = Math.max(0, +e.target.value || 0); renderCart(); };
-  $('#clearBtn').onclick = () => { S.cart = []; S.cust = null; S.disc = 0; S.paid = null; $('#disc').value = '0'; renderCust(); renderCart(); };
-  $('#cta').onclick = commit;
+  $('#disc').oninput = e => { S.discPct = Math.min(100, Math.max(0, +e.target.value || 0)); renderCart(); };
+  $('#clearBtn').onclick = () => { S.cart = []; S.cust = null; S.discPct = 0; S.paid = null; $('#disc').value = '0'; renderCust(); renderCart(); };
+  $('#cta').onclick = () => commit(true);
+  const so = $('#saveOnly'); if (so) so.onclick = () => commit(false);
   $('#paperBtn').onclick = () => {
     S.paper = S.paper === 80 ? 58 : 80;
     $('#paperBtn').textContent = S.paper === 80 ? '٨٠ مم' : '٥٨ مم';
     toast('مقاس الورق ' + (S.paper === 80 ? '٨٠ مم' : '٥٨ مم'));
   };
   $('#sheetbar').onclick = () => document.body.classList.toggle('sheet-open');
-  $('#outBtn').onclick = () => toast(S.out.length ? `فيه ${S.out.length} توصيل في الخارج مستني التحصيل` : 'مفيش توصيل خارج دلوقتي');
+  $('#outBtn').onclick = () => { const d = $('#delivBox'); if (d) { d.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } };
+
+  async function loadDeliveries() {
+    const a = (() => { try { return JSON.parse(localStorage.getItem('pos.auth') || 'null'); } catch (e) { return null; } })();
+    if (!a || !a.token) return;
+    try {
+      const r = await fetch('https://kxqtzoqymgztpcsdujae.supabase.co/rest/v1/rpc/pos_list_deliveries', {
+        method: 'POST',
+        headers: { apikey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt4cXR6b3F5bWd6dHBjc2R1amFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0ODE1NzQsImV4cCI6MjExNDA1NzU3NH0.TH1x9NvE1bta0G0_m8eoF8EOwkC27Fh15szmtuFEHug', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_token: a.token })
+      });
+      const j = await r.json();
+      S.out = (j && j.out) || [];
+    } catch (e) { S.out = []; }
+    renderDeliveries();
+  }
+
+  function renderDeliveries() {
+    const box = $('#delivBox'); if (!box) return;
+    const n = S.out.length;
+    $('#outCount').textContent = n;
+    const body = box.querySelector('#delivList');
+    if (!body) return;
+    if (!n) { body.innerHTML = '<div class="side-note">مفيش أوردرات مستنية التحصيل</div>'; return; }
+    body.innerHTML = S.out.map(d => `<div class="dord">
+      <div><b>#${d.ref} · ${d.customer || 'عميل'}</b><div class="side-note">${d.address || ''} · ${new Date(d.at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</div></div>
+      <div class="num">${money(d.total)} ج</div>
+      <button class="dcol" data-ref="${d.ref}">تم الاستلام</button></div>`).join('');
+    body.querySelectorAll('.dcol').forEach(b => b.onclick = async () => {
+      const a = (() => { try { return JSON.parse(localStorage.getItem('pos.auth') || 'null'); } catch (e) { return null; } })();
+      try {
+        const r = await fetch('https://kxqtzoqymgztpcsdujae.supabase.co/rest/v1/rpc/pos_collect_delivery', {
+          method: 'POST',
+          headers: { apikey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt4cXR6b3F5bWd6dHBjc2R1amFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0ODE1NzQsImV4cCI6MjExNDA1NzU3NH0.TH1x9NvE1bta0G0_m8eoF8EOwkC27Fh15szmtuFEHug', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_token: a.token, p_ref: +b.dataset.ref })
+        });
+        const j = await r.json();
+        if (j && j.ok) { toast('تم الاستلام — فاتورة #' + j.invoice_no + ' بـ ' + money(j.total) + ' ج'); loadDeliveries(); loadStock(); refreshShift(); }
+      } catch (e) { toast('مفيش اتصال'); }
+    });
+  }
+
+  async function refreshShift() {
+    const a = (() => { try { return JSON.parse(localStorage.getItem('pos.auth') || 'null'); } catch (e) { return null; } })();
+    if (!a || !a.token) return;
+    try {
+      const r = await fetch('https://kxqtzoqymgztpcsdujae.supabase.co/rest/v1/rpc/pos_day_sales', {
+        method: 'POST',
+        headers: { apikey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt4cXR6b3F5bWd6dHBjc2R1amFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0ODE1NzQsImV4cCI6MjExNDA1NzU3NH0.TH1x9NvE1bta0G0_m8eoF8EOwkC27Fh15szmtuFEHug', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_token: a.token })
+      });
+      const j = await r.json();
+      const st = $('#shiftTotal'); if (st) st.textContent = money(j.shift_total || 0) + ' ج';
+      const n = $('#shiftCount'); if (n) n.textContent = j.count || 0;
+    } catch (e) {}
+  }
+
+  window.posReloadDeliveries = loadDeliveries;
+  window.posRefreshShift = refreshShift;
 }
 
 async function loadStock() {
@@ -381,7 +446,7 @@ async function loadStock() {
   } catch (e) { S.stock = []; }
 }
 
-async function commit() {
+async function commit(doPrint) {
   if (!S.cart.length) return;
   if (S.mode === 'credit' && !S.cust) { toast('اختار العميل الأول'); return; }
   const auth = (() => { try { return JSON.parse(localStorage.getItem('pos.auth') || 'null'); } catch (e) { return null; } })();
@@ -392,8 +457,8 @@ async function commit() {
     p_payment: S.mode,
     p_customer: S.cust ? S.cust.n : null,
     p_address: addrEl ? addrEl.value : null,
-    p_discount: S.disc || 0,
-    p_items: S.cart.map(l => ({ code: l.c, name: l.n, qty: l.qty, price: l.p }))
+    p_discount: discVal(),
+    p_items: S.cart.map(l => ({ code: l.c, name: l.n, qty: l.qty, price: l.p, expiry: l.expiry || null, units: l.units || 1 }))
   };
   const cta = $('#cta');
   cta.disabled = true;
@@ -448,15 +513,17 @@ async function commit() {
     return;
   }
   const total = r.total;
-  printReceipt(total, r.invoice_no);
+  if (doPrint !== false) printReceipt(total, r.invoice_no);
   toast(`تم حفظ الفاتورة #${r.invoice_no} — ${money(total)} ج`);
   S.inv = r.invoice_no + 1;
+  if (window.posReloadDeliveries) window.posReloadDeliveries();
+  if (window.posRefreshShift) window.posRefreshShift();
   $('#invNo').textContent = '#' + S.inv;
   reset();
 }
 
 function reset() {
-  S.cart = []; S.cust = null; S.disc = 0; S.paid = null;
+  S.cart = []; S.cust = null; S.discPct = 0; S.paid = null;
   $('#disc').value = '0';
   renderCust(); renderCart();
   loadStock().then(() => { if (!S.q) renderResults(); });
@@ -476,7 +543,7 @@ function printReceipt(total, invoiceNo) {
     </table>
     <div style="border-top:1px dashed #000;margin-top:6px;padding-top:5px;font-size:11px">
       <div style="display:flex;justify-content:space-between"><span>الإجمالي</span><b>${money(sub())}</b></div>
-      ${S.disc ? `<div style="display:flex;justify-content:space-between"><span>خصم</span><b>${money(S.disc)}</b></div>` : ''}
+      ${discVal() ? `<div style="display:flex;justify-content:space-between"><span>خصم ${S.discPct || 0}%</span><b>${money(discVal())}</b></div>` : ''}
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:3px"><b>الصافي</b><b>${money(total)}</b></div>
       <div style="display:flex;justify-content:space-between"><span>${S.mode === 'credit' ? 'آجل' : 'نقدي'}</span><span>${S.cust ? S.cust.n : ''}</span></div>
     </div>
@@ -516,6 +583,8 @@ function demo() {
   bindUI(); bindCust(); renderCart();
   await loadData();
   await loadStock();
+  await loadDeliveries();
+  await refreshShift();
   const params = new URLSearchParams(location.search);
   if (params.has('demo')) demo();
   if (params.get('pay')) {
