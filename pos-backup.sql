@@ -57,12 +57,12 @@ begin
   if v_u.role <> 'admin' then return jsonb_build_object('ok', false, 'error', 'admin'); end if;
   if p_data is null or jsonb_typeof(p_data) <> 'object' then return jsonb_build_object('ok', false, 'error', 'bad_data'); end if;
 
-  delete from pos.sale_items; delete from pos.sales;
-  delete from pos.purchase_items; delete from pos.purchases;
-  delete from pos.return_items; delete from pos.returns;
-  delete from pos.deliveries; delete from pos.customer_payments; delete from pos.customers;
-  delete from pos.supplier_payments; delete from pos.suppliers;
-  delete from pos.cash_moves; delete from pos.shifts; delete from pos.stock;
+  delete from pos.sale_items where true; delete from pos.sales where true;
+  delete from pos.purchase_items where true; delete from pos.purchases where true;
+  delete from pos.return_items where true; delete from pos.returns where true;
+  delete from pos.deliveries where true; delete from pos.customer_payments where true; delete from pos.customers where true;
+  delete from pos.supplier_payments where true; delete from pos.suppliers where true;
+  delete from pos.cash_moves where true; delete from pos.shifts where true; delete from pos.stock where true;
 
   for it in select * from jsonb_array_elements(coalesce(p_data->'customers', '[]'::jsonb)) loop
     insert into pos.customers(name, phone, balance, created_at)
