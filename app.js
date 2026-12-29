@@ -84,7 +84,7 @@ const APP = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 
-  return { SB, auth, rpc, money, esc, fmtDate, toast, table, go, PAGES, $: el, get current() { return current; } };
+  return { SB, auth, rpc, money, esc, fmtDate, toast, table, go, PAGES, storageOk, $: el, get current() { return current; } };
 })();
 
 /* ---------- tiny modal ---------- */
@@ -697,7 +697,7 @@ window.appAsk = function (opts) {
           <div class="side-note" id="st_store" style="margin-top:8px"></div>
         </div>`;
 
-      host.querySelector('#st_store').textContent = storageOk()
+      host.querySelector('#st_store').textContent = APP.storageOk()
         ? 'التخزين المحلي شغال على المتصفح ده (الجلسة بس).'
         : 'تحذير: التخزين المحلي مش شغال على المتصفح ده — الجلسة مش هتتفتكر.';
 
