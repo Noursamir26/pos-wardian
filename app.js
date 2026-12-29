@@ -21,7 +21,7 @@ const APP = (function () {
   const fmtDate = s => { if (!s) return ''; const d = new Date(s); return d.toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); };
   const toast = (m) => { if (window.toast) window.toast(m); };
 
-  const TITLES = { sell: 'البيع', daily: 'المبيعات اليومية', purchases: 'المشتريات', suppliers: 'الموردين', customers: 'العملاء', accounts: 'الحسابات', returns: 'المرتجعات', reports: 'التقارير' };
+  const TITLES = { sell: 'البيع', daily: 'المبيعات اليومية', purchases: 'المشتريات', suppliers: 'الموردين', customers: 'العملاء', accounts: 'الحسابات', returns: 'المرتجعات', reports: 'التقارير', settings: 'الإعدادات' };
   let current = 'sell';
 
   function go(page) {
@@ -35,6 +35,21 @@ const APP = (function () {
   }
 
   const PAGES = {};
+
+  function storageOk() {
+    try { localStorage.setItem('pos.probe', '1'); localStorage.removeItem('pos.probe'); return true; }
+    catch (e) { return false; }
+  }
+
+  function storageBanner() {
+    if (storageOk()) return;
+    const b = document.createElement('div');
+    b.id = 'storageWarn';
+    b.textContent = 'تحذير: المتصفح ده مانع التخزين المحلي، فالجلسة مش هتفتكر الدخول. البيانات نفسها محفوظة على السيرفر ومش متأثرة.';
+    b.style.cssText = 'position:fixed;top:0;right:0;left:0;z-index:400;background:#A62B2B;color:#fff;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;padding:8px 14px;text-align:center';
+    document.body.appendChild(b);
+    document.body.style.paddingTop = '34px';
+  }
 
   function table(head, rows) {
     return '<div class="tbl-wrap"><table class="tb pg-table"><thead><tr>' +
@@ -62,6 +77,7 @@ const APP = (function () {
     if (lb) lb.onclick = () => { if (confirm('تسجيل الخروج؟')) { localStorage.removeItem('pos.auth'); location.reload(); } };
     const ub = el('usersBtn');
     if (ub) ub.onclick = () => { if (window.posOpenUsers) window.posOpenUsers(); };
+    storageBanner();
     go('sell');
   }
 
@@ -649,6 +665,75 @@ window.appAsk = function (opts) {
         <div id="rt_list"></div>`;
       host.querySelector('#rt_find').onclick = () => findInvoice(host);
       loadList(host);
+    },
+    refresh() { }
+  };
+})();
+
+/* ---------- settings ---------- */
+(function () {
+  APP.PAGES.settings = {
+    build(host) {
+      host.innerHTML = `
+        <div class="ph"><h2>الإعدادات والنسخ الاحتياطي</h2></div>
+        <div class="grid2">
+          <div class="card2">
+            <h2 style="font-size:13px;margin:0 0 8px;color:#12305A">تصدير كل البيانات</h2>
+            <div class="side-note" style="margin-bottom:10px">ملف JSON واحد فيه الفواتير والمشتريات والمخزون والعملاء والموردين والخزينة والمرتجعات والتقفيلات.</div>
+            <button class="btn" id="st_exp">تنزيل نسخة كاملة</button>
+            <span class="msg" id="st_expmsg"></span>
+          </div>
+          <div class="card2">
+            <h2 style="font-size:13px;margin:0 0 8px;color:#12305A">استيراد نسخة</h2>
+            <div class="side-note" style="margin-bottom:10px">بيستبدل كل البيانات الحالية بالملف اللي تختاره. خد نسخة الأول.</div>
+            <input type="file" id="st_file" accept="application/json" style="font-size:12px">
+            <div style="margin-top:8px"><button class="btn bad" id="st_imp">استيراد واستبدال</button></div>
+            <div class="msg" id="st_impmsg"></div>
+          </div>
+        </div>
+        <div class="card2" style="margin-top:12px">
+          <h2 style="font-size:13px;margin:0 0 8px;color:#12305A">فين البيانات</h2>
+          <div class="side-note">كل الفواتير والمشتريات والمخزون والعملاء والموردين والخزينة والمرتجعات والتقفيلات محفوظة في قاعدة بيانات Supabase على السيرفر، مش في المتصفح. المتصفح بيحفظ بس جلسة الدخول. أي جهاز تاني بيدخل بنفس الحساب بيشوف نفس الأرقام.</div>
+          <div class="side-note" id="st_store" style="margin-top:8px"></div>
+        </div>`;
+
+      host.querySelector('#st_store').textContent = storageOk()
+        ? 'التخزين المحلي شغال على المتصفح ده (الجلسة بس).'
+        : 'تحذير: التخزين المحلي مش شغال على المتصفح ده — الجلسة مش هتتفتكر.';
+
+      host.querySelector('#st_exp').onclick = async () => {
+        const msg = host.querySelector('#st_expmsg');
+        msg.className = 'msg'; msg.textContent = 'بيجمع…';
+        try {
+          const r = await APP.rpc('pos_export_all', { p_token: APP.auth().token });
+          if (!r || !r.ok) { msg.textContent = 'مقدرناش نصدّر'; return; }
+          const blob = new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'elnasr-medical-' + new Date().toISOString().slice(0, 10) + '.json';
+          document.body.appendChild(a); a.click(); a.remove();
+          msg.className = 'msg ok';
+          msg.textContent = 'اتنزلت — ' + (r.sales || []).length + ' فاتورة، ' + (r.purchases || []).length + ' مشتريات، ' + (r.stock || []).length + ' صنف';
+        } catch (e) { msg.className = 'msg'; msg.textContent = 'مفيش اتصال'; }
+      };
+
+      host.querySelector('#st_imp').onclick = async () => {
+        const msg = host.querySelector('#st_impmsg');
+        const f = host.querySelector('#st_file').files[0];
+        if (!f) { msg.className = 'msg'; msg.textContent = 'اختار ملف الأول'; return; }
+        if (!confirm('ده هيستبدل كل البيانات الحالية بالملف. تكمل؟')) return;
+        msg.className = 'msg'; msg.textContent = 'بيستورد…';
+        try {
+          const text = await f.text();
+          const data = JSON.parse(text);
+          const r = await APP.rpc('pos_import_all', { p_token: APP.auth().token, p_data: data });
+          if (r && r.ok) {
+            msg.className = 'msg ok';
+            msg.textContent = 'اتستورد — ' + r.sales + ' فاتورة، ' + r.purchases + ' مشتريات، ' + r.stock + ' صنف، ' + r.customers + ' عميل';
+            if (window.toast) window.toast('تم استيراد النسخة');
+          } else { msg.className = 'msg'; msg.textContent = r && r.error === 'admin' ? 'لازم حساب مدير' : 'الملف مش مقبول'; }
+        } catch (e) { msg.className = 'msg'; msg.textContent = 'الملف مش صالح'; }
+      };
     },
     refresh() { }
   };
