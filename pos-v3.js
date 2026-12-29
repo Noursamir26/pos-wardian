@@ -585,6 +585,18 @@ function demo() {
   await loadStock();
   await loadDeliveries();
   await refreshShift();
+  try {
+    const a2 = (() => { try { return JSON.parse(localStorage.getItem('pos.auth') || 'null'); } catch (e) { return null; } })();
+    if (a2 && a2.token) {
+      const rr = await fetch('https://kxqtzoqymgztpcsdujae.supabase.co/rest/v1/rpc/pos_next_numbers', {
+        method: 'POST',
+        headers: { apikey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt4cXR6b3F5bWd6dHBjc2R1amFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0ODE1NzQsImV4cCI6MjExNDA1NzU3NH0.TH1x9NvE1bta0G0_m8eoF8EOwkC27Fh15szmtuFEHug', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_token: a2.token })
+      });
+      const jj = await rr.json();
+      if (jj && jj.ok) { S.inv = jj.invoice; const el2 = $('#invNo'); if (el2) el2.textContent = '#' + S.inv; }
+    }
+  } catch (e) {}
   const params = new URLSearchParams(location.search);
   if (params.has('demo')) demo();
   if (params.get('pay')) {
