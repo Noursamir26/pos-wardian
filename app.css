@@ -168,3 +168,10 @@ table.tb .muted{color:var(--muted);font-weight:700;font-size:11px}
 .line .lcode{font-size:10px;font-weight:700;color:var(--muted);margin-inline-start:6px}
 .line .lmeta .chip{font-size:9.5px}
 #cats{display:none!important}
+
+/* drug info button on rows */
+#page-sell .rrow .rinfo{
+  width:24px;height:24px;flex:0 0 24px;border-radius:7px;border:1px solid #E2E7EF;background:#fff;
+  color:#12305A;font-size:12px;font-weight:900;cursor:pointer;font-family:Georgia,serif
+}
+#page-sell .rrow .rinfo:hover{background:#EEF2F8}
