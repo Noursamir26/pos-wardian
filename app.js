@@ -21,7 +21,7 @@ const APP = (function () {
   const fmtDate = s => { if (!s) return ''; const d = new Date(s); return d.toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); };
   const toast = (m) => { if (window.toast) window.toast(m); };
 
-  const TITLES = { sell: 'البيع', daily: 'المبيعات اليومية', purchases: 'المشتريات', suppliers: 'الموردين', customers: 'العملاء', accounts: 'الحسابات', returns: 'المرتجعات', reports: 'التقارير', settings: 'الإعدادات' };
+  const TITLES = { sell: 'البيع', daily: 'المبيعات اليومية', purchases: 'المشتريات', suppliers: 'الموردين', customers: 'العملاء', accounts: 'الحسابات', returns: 'المرتجعات', reports: 'التقارير', settings: 'الإعدادات', drug: 'دليل الأدوية' };
   let current = 'sell';
 
   function go(page) {
@@ -667,6 +667,117 @@ window.appAsk = function (opts) {
       loadList(host);
     },
     refresh() { }
+  };
+})();
+
+/* ---------- drug reference ---------- */
+(function () {
+  let lastInfo = null;
+
+  function infoPanel(host, info) {
+    const box = host.querySelector('#dg_info');
+    box.style.display = 'block';
+    if (!info || !info.found) {
+      box.innerHTML = '<div class="card2"><div class="empty">مفيش بيانات دواء للصنف ده لسه</div></div>';
+      return;
+    }
+    const doses = (info.dosing || []).map(d => `<div class="side-note" style="margin:4px 0">• ${APP.esc(d.text || '')}${d.route ? ' (' + APP.esc(d.route) + ')' : ''}${d.source ? ' — ' + APP.esc(d.source) : ''}</div>`).join('') || '<div class="side-note">مفيش جرعة مسجلة للمادة دي لسه</div>';
+    const alts = (info.alternatives || []).map(a => `<span class="chip" style="margin:2px 4px 2px 0">${APP.esc(a.name || a.name_en || '')}</span>`).join('') || '<span class="side-note">مفيش بدائل مسجلة</span>';
+    box.innerHTML = `<div class="card2">
+      <div class="ph"><h2>${APP.esc(info.ingredient)}</h2><div class="spacer"></div>
+        ${info.class_ar ? '<span class="chip gold">' + APP.esc(info.class_ar) + '</span>' : ''}
+        <button class="btn sm ghost" id="dg_close">إغلاق</button></div>
+      <div class="grid2">
+        <div>
+          <div class="side-note" style="font-weight:900;color:#A62B2B;margin-bottom:4px">ممنوع في</div>
+          <div class="side-note">${APP.esc(info.contraindications || 'مفيش بيانات')}</div>
+          <div class="side-note" style="font-weight:900;color:#B4802A;margin:10px 0 4px">تداخلات</div>
+          <div class="side-note">${APP.esc(info.interactions || 'مفيش بيانات')}</div>
+        </div>
+        <div>
+          <div class="side-note" style="font-weight:900;color:#12305A;margin-bottom:4px">الجرعة</div>
+          ${doses}
+          <div class="side-note" style="font-weight:900;color:#12305A;margin:10px 0 4px">بدائل بنفس المادة الفعالة</div>
+          <div>${alts}</div>
+          ${info.source_url ? '<div class="side-note" style="margin-top:10px;font-size:10px">المصدر: ' + APP.esc(info.source_name || '') + ' — ' + APP.esc(info.source_url) + '</div>' : ''}
+        </div>
+      </div>
+    </div>`;
+    box.querySelector('#dg_close').onclick = () => { box.style.display = 'none'; box.innerHTML = ''; };
+  }
+
+  async function showItem(host, code) {
+    try {
+      const r = await APP.rpc('pos_item_info', { p_token: APP.auth().token, p_code: String(code) });
+      infoPanel(host, r && r.found ? r : null);
+    } catch (e) { infoPanel(host, null); }
+  }
+
+  APP.PAGES.drug = {
+    build(host) {
+      host.innerHTML = `<div class="ph"><h2>دليل الأدوية — المادة الفعالة والتحذيرات والجرعات</h2></div>
+        <div class="card2" style="margin-bottom:12px">
+          <div class="f" style="margin:0">
+            <input id="dg_q" placeholder="اكتب اسم الصنف أو المادة الفعالة…" style="flex:1;min-width:220px">
+            <button class="btn" id="dg_go">بحث</button>
+          </div>
+          <div class="side-note" id="dg_hint" style="margin-top:6px">لو الاسم مادة فعالة اكتبها بالإنجليزي (paracetamol) وهات التحذيرات والجرعة.</div>
+        </div>
+        <div id="dg_info" style="display:none;margin-bottom:12px"></div>
+        <div id="dg_list"></div>`;
+
+      const q = host.querySelector('#dg_q'), list = host.querySelector('#dg_list');
+      const search = async () => {
+        const term = (q.value || '').trim();
+        if (!term) { list.innerHTML = '<div class="empty">اكتب اسم الصنف</div>'; return; }
+        const items = (typeof S !== 'undefined' && S.items) ? S.items : [];
+        const nq = typeof norm === 'function' ? norm(term) : term.toLowerCase();
+        const hits = items.filter(it => (it._n || '').includes(nq) || String(it.c) === term).slice(0, 25);
+        if (!hits.length) {
+          try {
+            const r = await APP.rpc('pos_ingredient_lookup', { p_token: APP.auth().token, p_ing: term });
+            if (r && r.ok) {
+              infoPanel(host, { found: true, ingredient: r.ingredient, contraindications: r.contraindications,
+                interactions: r.interactions, dosing: r.dosing, alternatives: r.alternatives,
+                source_name: r.source_name, source_url: r.source_url });
+              list.innerHTML = '';
+              return;
+            }
+          } catch (e) {}
+          list.innerHTML = '<div class="empty">مفيش نتيجة</div>';
+          return;
+        }
+        let info = {};
+        try {
+          const r = await APP.rpc('pos_items_info', { p_token: APP.auth().token, p_codes: hits.map(h => String(h.c)) });
+          (r.items || []).forEach(x => info[x.code] = x);
+        } catch (e) {}
+        list.innerHTML = APP.table(['الصنف', 'المادة الفعالة', 'تحذيرات', 'جرعة', ''],
+          hits.map(h => {
+            const i = info[String(h.c)];
+            return `<tr>
+              <td>${APP.esc(h.n)}<div class="muted">#${APP.esc(h.c)} · ${APP.money(h.p)} ج</div></td>
+              <td>${i ? APP.esc(i.ingredient || '—') : '<span class="muted">—</span>'}</td>
+              <td class="n">${i && i.has_warn ? '<span class="chip bad">آه</span>' : '<span class="muted">—</span>'}</td>
+              <td class="n">${i && i.has_dose ? '<span class="chip ok">آه</span>' : '<span class="muted">—</span>'}</td>
+              <td class="n"><button class="btn sm ghost" data-i="${APP.esc(h.c)}">تفاصيل</button></td></tr>`;
+          }).join(''));
+        list.querySelectorAll('[data-i]').forEach(b => b.onclick = () => showItem(host, b.dataset.i));
+      };
+      host.querySelector('#dg_go').onclick = search;
+      q.onkeydown = e => { if (e.key === 'Enter') search(); };
+      q.focus();
+    },
+    refresh() { }
+  };
+
+  window.posShowItemInfo = function (code) {
+    const host = APP.$('page-drug');
+    if (host) {
+      const b = [...document.querySelectorAll('#nav button')].find(x => x.dataset.page === 'drug');
+      if (b) b.click();
+      setTimeout(() => showItem(host, code), 300);
+    }
   };
 })();
 
