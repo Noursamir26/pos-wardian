@@ -134,10 +134,15 @@ function stockBlock() {
   return head + rows.map(r => `<div class="rrow" data-c="${r.code}">
       <div><div class="rname">${r.name}</div><div class="rsub"><span class="code">#${r.code}</span></div></div>
       <div class="rst num">${money(r.qty)}</div>
+      <button class="rinfo" data-info="${r.code}" title="معلومات الدواء">i</button>
     </div>`).join('');
 }
 
 function bindRows(box) {
+  box.querySelectorAll('.rinfo').forEach(b => b.onclick = (ev) => {
+    ev.stopPropagation();
+    if (window.posShowItemInfo) window.posShowItemInfo(b.dataset.info);
+  });
   box.querySelectorAll('.rrow').forEach(r => r.onclick = () => {
     if (r.dataset.recent) {
       const nm = norm(decodeURIComponent(r.dataset.recent));
@@ -179,6 +184,7 @@ function rowHtml(it) {
       <div class="rsub"><span class="tag">${catAr(it.g)}</span>${sub ? `<span>${sub}</span>` : ''}<span class="code">#${it.c}</span></div>
     </div>
     <div class="rprice num">${money(it.p)}<small>ج</small></div>
+    <button class="rinfo" data-info="${it.c}" title="معلومات الدواء">i</button>
   </div>`;
 }
 
