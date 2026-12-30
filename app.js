@@ -713,6 +713,102 @@ window.appAsk = function (opts) {
     } catch (e) { infoPanel(host, null); }
   }
 
+
+  function parseStrength(name) {
+    const t = String(name || '').toUpperCase().replace(/\s+/g, '');
+    let m = t.match(/(\d+(?:\.\d+)?)MG\/(\d+(?:\.\d+)?)ML/);
+    if (m) return { mg: +m[1], per: +m[2], unit: 'ml' };
+    m = t.match(/(\d+(?:\.\d+)?)MG/);
+    if (m) return { mg: +m[1], per: 1, unit: 'unit' };
+    m = t.match(/(\d+(?:\.\d+)?)IU/);
+    if (m) return { mg: +m[1], per: 1, unit: 'iu' };
+    return null;
+  }
+
+  function computeDose(rule, weight, ageMonths, strength) {
+    if (!rule) return null;
+    if (rule.min_age && ageMonths != null && ageMonths < rule.min_age) {
+      return { error: 'الجرعة دي مش مخصصة للسن ده (' + rule.min_age + ' شهر فأكثر)' };
+    }
+    let mg = null, perDay = false;
+    if (rule.basis === 'fixed') {
+      mg = +rule.fixed || null;
+      if (rule.ingredient === 'cetirizine' || rule.ingredient === 'montelukast') {
+        if (ageMonths != null) {
+          if (rule.ingredient === 'cetirizine') mg = ageMonths < 72 ? 2.5 : (ageMonths < 144 ? 5 : 10);
+          else mg = ageMonths < 72 ? 4 : (ageMonths < 168 ? 5 : 10);
+        }
+      }
+      if (rule.ingredient === 'zinc' && ageMonths != null) mg = ageMonths < 24 ? 10 : 20;
+      if (rule.ingredient === 'hyoscine butylbromide' && ageMonths != null) mg = ageMonths < 144 ? 10 : 20;
+    } else if (rule.basis === 'per_day') {
+      if (!weight) return { need: 'weight' };
+      mg = weight * (+rule.max || +rule.min);
+      perDay = true;
+      if (rule.max_dose && mg > rule.max_dose) mg = +rule.max_dose;
+    } else {
+      if (!weight) return { need: 'weight' };
+      mg = weight * (+rule.max || +rule.min);
+      if (rule.max_dose && mg > rule.max_dose) mg = +rule.max_dose;
+    }
+    if (!mg) return null;
+    let perDose = perDay && rule.per_day ? mg / (+rule.per_day || 1) : mg;
+    let amount = null, unitLabel = '';
+    if (strength) {
+      if (strength.unit === 'ml') { amount = perDose / strength.mg * strength.per; unitLabel = 'مل'; }
+      else if (strength.unit === 'iu') { amount = perDose; unitLabel = 'وحدة دولية'; }
+      else { amount = perDose / strength.mg; unitLabel = 'قرص/كبسولة'; }
+    }
+    return { mg: Math.round(perDose * 100) / 100, perDay: perDay ? Math.round(mg * 100) / 100 : null,
+             amount: amount == null ? null : Math.round(amount * 100) / 100, unitLabel: unitLabel,
+             times: rule.per_day ? +rule.per_day : 1, rule: rule };
+  }
+
+  async function dosePanel(host, code, name) {
+    let rules = window.__doseRules;
+    if (!rules) {
+      try { const r = await APP.rpc('pos_dose_rules', { p_token: APP.auth().token }); rules = r.rules || []; window.__doseRules = rules; }
+      catch (e) { rules = []; }
+    }
+    let info = null;
+    try { const r = await APP.rpc('pos_item_info', { p_token: APP.auth().token, p_code: String(code) }); info = r && r.found ? r : null; }
+    catch (e) {}
+    const box = host.querySelector('#dg_dose');
+    box.style.display = 'block';
+    if (!info) { box.innerHTML = '<div class="card2"><div class="empty">الصنف ده مالوش مادة فعالة مسجلة، فمفيش حساب جرعة</div></div>'; return; }
+    const rule = rules.find(r => r.ingredient === info.ingredient);
+    const strength = parseStrength(name);
+    box.innerHTML = `<div class="card2">
+      <div class="ph"><h2>حساب الجرعة — ${APP.esc(name || '')}</h2><div class="spacer"></div>
+        <button class="btn sm ghost" id="dgc">إغلاق</button></div>
+      <div class="side-note">المادة الفعالة: <b>${APP.esc(info.ingredient)}</b>${strength ? ' · التركيز: ' + strength.mg + ' مجم لكل ' + strength.per + (strength.unit === 'ml' ? ' مل' : '') : ' · التركيز مش مقروء من الاسم'}</div>
+      <div class="f" style="margin-top:10px">
+        <label>الوزن (كجم)</label><input id="dg_w" inputmode="decimal" style="width:90px">
+        <label>السن (شهور)</label><input id="dg_a" inputmode="numeric" style="width:100px">
+        <button class="btn" id="dg_calc">احسب</button>
+      </div>
+      <div id="dg_out" class="side-note" style="font-size:13px"></div>
+    </div>`;
+    box.querySelector('#dgc').onclick = () => { box.style.display = 'none'; };
+    const run = () => {
+      const w = +box.querySelector('#dg_w').value || null;
+      const a = box.querySelector('#dg_a').value === '' ? null : +box.querySelector('#dg_a').value;
+      const out = box.querySelector('#dg_out');
+      if (!rule) { out.innerHTML = '<span style="color:#A62B2B">مفيش قاعدة جرعة مسجلة للمادة دي لسه — البيانات موجودة عند المصدر بس لسه مش متحوّلة لقاعدة حساب.</span>'; return; }
+      const d = computeDose(rule, w, a, strength);
+      if (!d) { out.textContent = 'اكتب الوزن الأول'; return; }
+      if (d.need) { out.textContent = 'الجرعة دي محسوبة على الوزن — اكتب الوزن'; return; }
+      if (d.error) { out.innerHTML = '<span style="color:#A62B2B">' + APP.esc(d.error) + '</span>'; return; }
+      let txt = '<b>الجرعة: ' + d.mg + ' مجم</b>';
+      if (d.amount != null) txt += ' ≈ <b>' + d.amount + ' ' + d.unitLabel + '</b>';
+      txt += ' — ' + d.times + ' مرة يوميًا';
+      if (d.perDay) txt += ' (إجمالي اليوم ' + d.perDay + ' مجم)';
+      out.innerHTML = txt + '<div class="side-note" style="margin-top:6px">' + APP.esc(rule.note || '') + (rule.source ? ' · المصدر: ' + APP.esc(rule.source) : '') + '</div>';
+    };
+    box.querySelector('#dg_calc').onclick = run;
+    box.querySelector('#dg_w').focus();
+  }
+
   APP.PAGES.drug = {
     build(host) {
       host.innerHTML = `<div class="ph"><h2>دليل الأدوية — المادة الفعالة والتحذيرات والجرعات</h2></div>
@@ -723,6 +819,7 @@ window.appAsk = function (opts) {
           </div>
           <div class="side-note" id="dg_hint" style="margin-top:6px">لو الاسم مادة فعالة اكتبها بالإنجليزي (paracetamol) وهات التحذيرات والجرعة.</div>
         </div>
+        <div id="dg_dose" style="display:none;margin-bottom:12px"></div>
         <div id="dg_info" style="display:none;margin-bottom:12px"></div>
         <div id="dg_list"></div>`;
 
@@ -760,9 +857,11 @@ window.appAsk = function (opts) {
               <td>${i ? APP.esc(i.ingredient || '—') : '<span class="muted">—</span>'}</td>
               <td class="n">${i && i.has_warn ? '<span class="chip bad">آه</span>' : '<span class="muted">—</span>'}</td>
               <td class="n">${i && i.has_dose ? '<span class="chip ok">آه</span>' : '<span class="muted">—</span>'}</td>
-              <td class="n"><button class="btn sm ghost" data-i="${APP.esc(h.c)}">تفاصيل</button></td></tr>`;
+              <td class="n"><button class="btn sm ghost" data-i="${APP.esc(h.c)}">تفاصيل</button>
+                <button class="btn sm gold" data-dose="${APP.esc(h.c)}" data-name="${APP.esc(h.n)}">جرعة</button></td></tr>`;
           }).join(''));
         list.querySelectorAll('[data-i]').forEach(b => b.onclick = () => showItem(host, b.dataset.i));
+        list.querySelectorAll('[data-dose]').forEach(b => b.onclick = () => dosePanel(host, b.dataset.dose, b.dataset.name));
       };
       host.querySelector('#dg_go').onclick = search;
       q.onkeydown = e => { if (e.key === 'Enter') search(); };
